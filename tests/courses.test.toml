@@ -1,0 +1,18 @@
+[settings]
+media = false
+
+[git]
+enabled = false
+
+[[course]]
+id = "L1-15-122"
+name = "CMU 15-122"
+description = "Imperative computation in C0"
+
+[[course]]
+id = "L2-6006"
+name = "MIT 6.006"
+
+[[course]]
+id = "L0-CS50x"
+name = "CS50x"

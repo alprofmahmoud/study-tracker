@@ -1,0 +1,80 @@
+# courses.toml - everything the study tracker needs to know about your courses.
+# Edit this file, never the code. Check a change with:
+#   study doctor                          (validates the whole setup)
+#   study match "some window title"       (shows which course/unit it gives)
+#   study match --path ~/Documents/CyberWork/<course-id>/code/x.c
+#
+# ADD A COURSE: create its folder in the work folder (with its progress files), then
+#   study add-course <id> [--name "..."] [--keyword REGEX ...]
+# (it appends a [[course]] entry at the END of this file and commits the folder).
+# Then track it with:  study start <id>
+#
+# How a course is detected (all signals use the same rules):
+#   1. [[course.rule]]  your own regex (strongest, can read unit / topic)
+#   2. the course id    e.g. "L1-15-122" in a folder, note, Konsole or window title
+#   3. keywords         course names as they appear on YouTube / in folders
+# Patterns are case-insensitive regex. Use '...' (single quotes) so that
+# backslashes need no escaping.
+
+[settings]
+media = true               # also read what is PLAYING (needs: sudo apt install playerctl)
+media_weight = 1.0         # playing seconds count like focused seconds
+command_weight_sec = 15    # one command inside a course folder = 15 s of evidence
+file_weight_sec = 30       # one changed file inside a course folder = 30 s
+min_unit_sec = 60          # a unit shows up in "Unit" only with >= 1 min of evidence
+# min_partial_seconds = 900  # `study stop` in a study part with no finished cycle: it counts
+                           # as a cycle only if it lasted MORE than this (else it is discarded)
+# progress_dir = "{course_id}-progress"  # folder inside the course folder with the *-process.md
+                           # files (`study where`). A [[course]] can set its own progress_dir.
+# unit_regex = '...'       # default finds Lec3 / Lecture 3 / Vid03 / Week 2 / Lab1 / HW4 / PS2
+# title_strip = [...]      # text removed from window titles before matching
+
+[git]
+enabled = true
+work_dir = "~/Documents/CyberWork"   # ONE repo for all courses
+remote = "origin"
+push = true
+repo_url = ""              # optional: "https://github.com/USER/REPO". Empty = taken from the
+                           # remote, so changing the remote (git remote set-url) is enough.
+max_file_mb = 5            # bigger files are never committed (listed as skipped)
+
+# Commit message = subject parts joined by subject_sep (empty parts vanish),
+# then one line per body entry (a line vanishes when ALL its {fields} are empty).
+# Fields: course_id course_name track unit units topic resources files files_short
+#         files_count insertions deletions session_min cycles date time
+#         courses_touched (only OTHER courses whose files changed in this commit)
+subject_sep = " · "
+subject = ["{course_id}", "{unit}", "{topic}", "{files_short}"]
+body = [
+  "Files ({files_count}): {files}",
+  "Lines: +{insertions} -{deletions}",
+  "Session: {session_min} min, {cycles} cycles",
+  "Resources: {resources}",
+  "Also touched: {courses_touched}",
+]
+
+# never_commit = [...]     # replaces the default list of regexes for files that must
+                           # never be committed (.env, private keys, *.pem, ...)
+
+[git.vars]
+# your own fields, usable as {name} above (they can use other fields):
+# where = "{course_id}/{unit}"
+
+[git.host_alias]
+# only if your ~/.ssh/config uses a host alias for GitHub:
+# "github-personal" = "github.com"
+
+
+# ---------------------------------------------------------------- courses
+# Empty on purpose: add courses with `study add-course <id>`. Example of what it writes:
+#
+# [[course]]
+# id = "L1-15-122"            # = the folder name in the work folder
+# name = "CMU 15-122"         # optional
+# track = "CMU 15-122"        # optional, Notion Track value (default = id)
+# description = "..."         # optional, shown next to the id in shell completion
+# keywords = ['15[-\s]?122']  # optional regexes (case-insensitive)
+# exclude = ['unrelated']     # optional
+#   [[course.rule]]           # optional, for unusual titles
+#   pattern = '(?=.*cs50)(?=.*\[week\s*(?P<week>\d+)\s*-\s*(?P<n>\d+)\s*\])'
+#   unit = "W{week}-{n}"

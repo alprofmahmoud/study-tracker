@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""study: Pomodoro study tracker (Git + Notion). All the code lives in study_app/;
+read DESIGN.md for the map of the project."""
+import importlib.util
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+# The helper modules (study_courses.py, study_git.py, study_snap.py) and courses.toml
+# live next to this script.
+sys.path.insert(0, str(HERE))
+
+REQUIRED_MODULES = ("study_courses", "study_git")   # study_snap.py is optional
+
+
+def check_required_files():
+    missing = [m for m in REQUIRED_MODULES if importlib.util.find_spec(m) is None]
+    if missing:
+        sys.exit("study: missing required file(s) next to this script: "
+                 + ", ".join(f"{m}.py" for m in missing) + f"\n(looked in {HERE})")
+
+
+check_required_files()
+
+from study_app.main import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(entry_script=Path(__file__).resolve()))
