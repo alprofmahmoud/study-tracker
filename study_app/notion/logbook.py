@@ -7,7 +7,7 @@ from .. import state
 from ..cycles import session_totals
 from ..desktop import notify
 from .client import create_page, describe_error, plain, request
-from .report import body_blocks, stopped_at
+from .report import body_blocks, page_title, stopped_at
 from .schema import (LOGBOOK_DB_ID, MAX_BODY_BLOCKS, OPTIONAL_SCHEMA, P_COMMIT, P_COMMIT_MSG,
                      P_COURSE, P_DURATION, P_SESSION, P_STARTED, P_STOPPED_AT, P_TOPIC,
                      P_UNIT, PARKING_DB_ID, PK_CAPTURED, PK_IDEA, PK_SESSION, PK_STATUS,
@@ -25,9 +25,8 @@ def _text(value):
 
 def _required_properties(s, totals, start_dt, course):
     props = {
-        P_SESSION: {"title": [{"text": {"content": f"{start_dt:%Y-%m-%d · %H:%M} · {course}"}}]},
+        P_SESSION: {"title": [{"text": {"content": page_title(s, course)[:2000]}}]},
         P_STARTED: {"date": {"start": start_dt.isoformat(timespec="seconds")}},
-        P_DURATION: {"number": totals["study_min"]},
     }
     stopped = stopped_at(s, totals)
     if stopped:
@@ -35,8 +34,9 @@ def _required_properties(s, totals, start_dt, course):
     return props
 
 
-def _optional_properties(d, g, course):
-    optional = {P_COURSE: {"select": {"name": course}}}
+def _optional_properties(d, g, course, totals):
+    optional = {P_COURSE: {"select": {"name": course}},
+                P_DURATION: {"number": round(totals["study_min"] / 60, 2)}}
     if d.get("topic"):
         optional[P_TOPIC] = _text(d["topic"])
     if d.get("unit_text"):
@@ -73,24 +73,45 @@ def create_logbook_page(props, optional, children):
     return page_id
 
 
+def _size(block):
+    """Number of blocks including nested ones."""
+    kids = block.get(block["type"], {}).get("children") or []
+    return 1 + sum(_size(k) for k in kids)
+
+
+def _chunk(blocks):
+    """The leading blocks that fit in one request (100 top level, 900 in total)."""
+    total = 0
+    for n, b in enumerate(blocks[:MAX_BODY_BLOCKS]):
+        total += _size(b)
+        if n and total > 900:
+            return blocks[:n]
+    return blocks[:MAX_BODY_BLOCKS]
+
+
+def _has_table(blocks):
+    return any(b["type"] == "table" or _has_table(b.get(b["type"], {}).get("children") or [])
+               for b in blocks)
+
+
 def _create_row(s, props, optional):
     """Create the row with the first 100 blocks. If Notion refuses the body (most likely
     the table blocks) the same tables are built as text; remembered in the session so a
     resumed upload is identical. Returns all blocks."""
     blocks = body_blocks(s)
-    first = blocks[:MAX_BODY_BLOCKS]
+    first = _chunk(blocks)
     try:
         s["page_id"] = create_logbook_page(props, optional, first)
     except (urllib.error.HTTPError, RuntimeError) as e:
         rejected = isinstance(e, RuntimeError) or e.code == 400
-        if s.get("plain_tables") or not rejected or not any(b["type"] == "table" for b in first):
+        if s.get("plain_tables") or not rejected or not _has_table(first):
             raise
         print(f"Notion refused the page body ({describe_error(e)[:200]}). "
               "Retrying with text tables.")
         s["plain_tables"] = True
         state.save(s)
         blocks = body_blocks(s)
-        first = blocks[:MAX_BODY_BLOCKS]
+        first = _chunk(blocks)
         s["page_id"] = create_logbook_page(props, optional, first)
     s["body_sent"] = len(first)
     state.save(s)
@@ -106,11 +127,11 @@ def log_session(s):
     d, g = s.get("detect") or {}, s.get("git") or {}
     course = d.get("course") or d.get("track") or "Other"
     props = _required_properties(s, totals, start_dt, course)
-    optional = _optional_properties(d, g, course)
+    optional = _optional_properties(d, g, course, totals)
     blocks = body_blocks(s) if "page_id" in s else _create_row(s, props, optional)
     # Notion takes 100 blocks per request: the rest is appended in chunks
     while s["body_sent"] < len(blocks):
-        chunk = blocks[s["body_sent"]:s["body_sent"] + MAX_BODY_BLOCKS]
+        chunk = _chunk(blocks[s["body_sent"]:])
         request("PATCH", f"blocks/{s['page_id']}/children", {"children": chunk}, timeout=15)
         s["body_sent"] += len(chunk)
         state.save(s)
@@ -134,18 +155,28 @@ def log_idea(idea, session_page_id):
 
 # ---------- recap at the start of a session ----------
 
-def _page_bullets(page_id):
-    """All bullet texts of a page body (follows Notion pagination)."""
+def _children(block_id):
+    """All children of a page or block (follows Notion pagination)."""
     out, cursor = [], None
-    for _ in range(20):  # 20 pages x 100 blocks is more than any session writes
-        path = f"blocks/{page_id}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
+    for _ in range(20):
+        path = f"blocks/{block_id}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
         kids = request("GET", path)
-        out += [plain(b["bulleted_list_item"]["rich_text"]) for b in kids.get("results", [])
-                if b.get("type") == "bulleted_list_item"]
+        out += kids.get("results", [])
         if not kids.get("has_more"):
             break
         cursor = kids.get("next_cursor")
     return out
+
+
+def _page_bullets(page_id):
+    """Command bullets: from the Commands toggle(s), or top level on old pages."""
+    blocks = _children(page_id)
+    inner = []
+    for b in blocks:
+        if b.get("type") == "toggle" and plain(b["toggle"]["rich_text"]).startswith("Commands"):
+            inner += _children(b["id"])
+    return [plain(b["bulleted_list_item"]["rich_text"]) for b in (inner or blocks)
+            if b.get("type") == "bulleted_list_item"]
 
 
 def _last_row(course=None):

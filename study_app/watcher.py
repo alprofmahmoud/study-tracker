@@ -13,12 +13,14 @@ import time
 
 from . import hooks, settings
 from .capture import capture_cycle
-from .capture.media import MediaTracker
+from .capture.media import MediaTracker, read_saved_media
 from .capture.puzzles import collect_puzzles
 from .closing.session import finish_session
+from .expiry import break_limit_sec, close_if_expired, expired_since
 from .cycles import is_paused, new_cycle, open_pause, planned_end, remaining_sec
 from .desktop import kwin_load, lock_screen, locked_hint, notify, play_sound
-from .state import current_cycle, save, session_of, state_lock
+from .progress import ticked_now
+from .state import current_cycle, load, save, session_of, state_lock
 
 
 # ---------- starting ----------
@@ -31,8 +33,17 @@ def launch_session(minutes, course=None):
          "cycles": [], "cycle": new_cycle(1, now, minutes)}
     if course:
         s["course"] = course
+    s["progress_start"] = ticked_now()
     save(s)
+    settings.AUTO_CLOSED_FILE.unlink(missing_ok=True)
     settings.MEDIA_FILE.unlink(missing_ok=True)  # never read the media state of an older session
+    spawn_watcher(s)
+    return s
+
+
+def spawn_watcher(s):
+    """Start the detached watcher of session `s` (caller holds the lock). Also used by
+    `resume` when the old one died."""
     if settings.KWIN_MANAGED:
         kwin_load()
     # Detached (new session, no stdio) so it outlives the terminal.
@@ -42,7 +53,6 @@ def launch_session(minutes, course=None):
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     s["pid"] = p.pid
     save(s)
-    return s
 
 
 # ---------- the study part ----------
@@ -66,6 +76,8 @@ def wait_work_end(start, tracker):
         if not c or "end" in c:
             return False  # session ended, replaced, or being closed
         if is_paused(c):
+            if expired_since({"cycle": c}, time.time()) and close_if_expired():
+                return False
             reminder_anchor = _remind_while_paused(c, reminder_anchor)
             tracker.skip_clock()
         else:
@@ -143,7 +155,7 @@ def complete_cycle(start, break_end, keep_going):
 def run_break(start):
     """Break flow, right after the lock. Env overrides exist for testing short breaks."""
     beep_every = float(os.environ.get("STUDY_BREAK_BEEP_SEC", settings.BREAK_BEEP_SEC))
-    max_break = float(os.environ.get("STUDY_BREAK_MAX_SEC", settings.BREAK_MAX_SEC))
+    max_break = break_limit_sec()
     c = current_cycle(start)
     if not c or "break_start" not in c:
         return "gone"
@@ -162,12 +174,12 @@ def run_break(start):
         if elapsed < max_break and locked_hint() is False:
             return complete_cycle(start, now, keep_going=True)  # unlocked: next cycle
         if elapsed >= next_beep:
-            if elapsed - next_beep < 10:  # skip stale beeps (e.g. after suspend)
+            if next_beep <= settings.BEEP_UNTIL_SEC and elapsed - next_beep < 10:  # skip stale beeps (e.g. after suspend)
                 play_sound()
             next_beep += beep_every
         if elapsed >= max_break:
-            # Session closed: no new cycle; start manually with 'study start'
-            return complete_cycle(start, break_start + max_break, keep_going=False)
+            close_if_expired()   # ends the session at the start of the break
+            return "closed"
         time.sleep(settings.BREAK_POLL_SEC)
 
 
@@ -175,14 +187,19 @@ def run_break(start):
 
 def run_watcher(start):
     tracker = MediaTracker()
+    s, c = load(), current_cycle(start)
+    if s and c:
+        tracker.items = read_saved_media(s, c)   # a restarted watcher keeps what it had
     while True:
-        if not wait_work_end(start, tracker):
-            return  # session ended, replaced, or being closed
-        outcome = end_work(start, tracker)
-        if outcome == "retry":
-            continue
-        if outcome == "gone":
-            return
+        c = current_cycle(start)
+        if not (c and "end" in c):   # a restarted watcher may find a break in progress
+            if not wait_work_end(start, tracker):
+                return  # session ended, replaced, or being closed
+            outcome = end_work(start, tracker)
+            if outcome == "retry":
+                continue
+            if outcome == "gone":
+                return
         if run_break(start) != "next":
             return  # session closed (break too long) or stopped meanwhile
         tracker.reset()

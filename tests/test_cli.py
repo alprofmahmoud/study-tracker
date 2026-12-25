@@ -76,6 +76,8 @@ def test_hooks_isolate_failures():
 
 
 def test_without_study_snap_there_is_no_snap_command(cli):
+    if (ROOT / "study_snap.py").exists():
+        pytest.skip("this tree has the real study_snap.py")
     # no study_snap.py in the test doubles: the feature registers nothing
     assert "snap" not in registry.COMMANDS and "snaps" not in registry.COMMANDS
 

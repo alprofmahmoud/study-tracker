@@ -23,7 +23,8 @@ def commit_context(s, staged, d):
         "track": d.get("track") or "", "unit": d.get("unit") or "",
         "units": d.get("unit_text") or "", "topic": d.get("topic") or "",
         "resources": "; ".join(r["name"] for r in (d.get("resources") or [])[:3]),
-        "session_min": totals["study_min"], "cycles": len(s["cycles"]),
+        "session_min": totals["study_min"],
+        "session_hours": round(totals["study_min"] / 60, 2), "cycles": len(s["cycles"]),
         "date": f"{start:%Y-%m-%d}", "time": f"{start:%H:%M}",
     }
 

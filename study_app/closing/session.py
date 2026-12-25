@@ -4,6 +4,7 @@ Every step stores its result in session.json, so a retry (`study stop` or `study
 again) never repeats finished work. Returns True only when everything was saved.
 """
 import copy
+import json
 
 import study_courses as sc
 
@@ -119,9 +120,9 @@ def _print_success(s, auto):
         print(f"No finished cycle, so nothing was logged to Notion (ideas: {ideas}).")
         return
     t = session_totals(cycles)
-    paused = f", paused {t['paused_min']} min" if t["paused_min"] else ""
-    print(f"Logged to Notion: {len(cycles)} cycles, study {t['study_min']} min, "
-          f"break {t['break_min']} min{paused}, ideas: {ideas}, "
+    paused = f", paused {t['paused_min'] / 60:.2f} h" if t["paused_min"] else ""
+    print(f"Logged to Notion: {len(cycles)} cycles, study {t['study_min'] / 60:.2f} h, "
+          f"break {t['break_min'] / 60:.2f} h{paused}, ideas: {ideas}, "
           f"commands: {t['cmds'].get('count', 'n/a')} (failed: {t['cmds'].get('failed', 'n/a')}), "
           f"break puzzles: {t['pz'].get('count', 'n/a')} (solved: {t['pz'].get('solved', 'n/a')})")
     d = s.get("detect") or {}
@@ -142,14 +143,49 @@ def finish_session(s, auto):
         settings.STATE_FILE.unlink(missing_ok=True)  # everything saved: the session is closed
     except Exception as e:  # not only network errors: the watcher must never die on it
         print(f"Notion write FAILED: {describe_error(e)}")
-        print("Session kept. Run 'stop' again to retry (finished parts are not repeated).")
+        _queue(s)
+        print("Session queued: the upload is retried at login and by any 'study' command.")
         if auto:
-            notify("Notion write FAILED. Run: study stop")
+            notify("Notion write FAILED. It will be retried.")
         return False
     _print_success(s, auto)
     if settings.KWIN_MANAGED:
         kwin_unload()
     return True
+
+
+def _queue(s):
+    """Move the session out of session.json so a new one can start."""
+    s["queued"] = True
+    state.save(s)
+    settings.STATE_FILE.unlink(missing_ok=True)
+    if settings.KWIN_MANAGED:
+        kwin_unload()
+
+
+def retry_queued():
+    """Upload the queued sessions, oldest first (caller holds the state lock).
+    A rejected session moves to failed/; any other failure stops the run."""
+    for path in sorted(settings.QUEUE_DIR.glob("*.json")):
+        try:
+            s = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        push_committed_session(s, CloseContext.create())
+        try:
+            _write_to_notion(s)
+        except Exception as e:
+            print(f"Queued upload still failing: {describe_error(e)}")
+            rejected = isinstance(e, RuntimeError) or getattr(e, "code", None) == 400
+            if not rejected:
+                return  # temporary: try again later
+            failed = settings.QUEUE_DIR.parent / "failed"
+            failed.mkdir(parents=True, exist_ok=True)
+            path.replace(failed / path.name)
+            notify("A queued session was moved to failed/.")
+            continue
+        path.unlink(missing_ok=True)
+        print("Uploaded a queued session to Notion.")
 
 
 def stop_without_session():

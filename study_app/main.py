@@ -38,6 +38,9 @@ def main(entry_script=None, argv=None):
         settings.ENTRY_SCRIPT = entry_script
     load_plugins()
     args = build_cli().parser.parse_args(argv)
+    if args.cmd not in ("_watch", "_complete", "completion", "check"):
+        from .expiry import maintenance
+        maintenance()
     try:
         args.fn(args)
     except registry.CliError as e:

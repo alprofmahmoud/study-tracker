@@ -4,17 +4,39 @@ import study_courses as sc
 from .settings import cfg, git_settings
 
 
-def _summary(cid):
+def _scan(cid):
     folder = sc.progress_folder(cfg(), git_settings()["work_dir"], cid)
-    return sc.progress_summary(sc.scan_progress(folder, cid))
+    return sc.scan_progress(folder, cid)
 
 
-def progress_for(cid):
+def _summary(cid):
+    return sc.progress_summary(_scan(cid))
+
+
+def ticked_now():
+    """{course: [keys of ticked items]}, taken when a session starts."""
+    out = {}
+    for cid in cfg().courses:
+        try:
+            out[cid] = [k for k, _, _ in sc.ticked_items(_scan(cid))]
+        except Exception:
+            continue
+    return out
+
+
+def progress_for(cid, at_start=None):
     """Where the user is in the course, stored in the session once so a resumed Notion
-    upload builds the same body. None when unknown. Never raises."""
+    upload builds the same body. `ticked` lists what was ticked since `at_start`.
+    None when unknown. Never raises."""
     try:
         summ = _summary(cid) if cid else None
-        return {**summ, "course": cid} if summ else None
+        if not summ:
+            return None
+        ticked = []
+        if at_start and cid in at_start:
+            ticked = [{"text": t, "section": sec} for k, t, sec in sc.ticked_items(_scan(cid))
+                      if k not in at_start[cid]]
+        return {**summ, "course": cid, "ticked": ticked}
     except Exception:
         return None
 

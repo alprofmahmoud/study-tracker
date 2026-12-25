@@ -25,6 +25,24 @@ def heading(text, level=2):
     return _block(f"heading_{level}", text)
 
 
+def callout(text):
+    parts = [text[i:i + TEXT_LIMIT] for i in range(0, len(text), TEXT_LIMIT)]
+    return {"object": "block", "type": "callout",
+            "callout": {"icon": {"type": "emoji", "emoji": "📌"},
+                        "rich_text": [{"type": "text", "text": {"content": x}} for x in parts]}}
+
+
+def toggles(title, children, size=100):
+    """One toggle, or several numbered ones: Notion takes 100 children per block."""
+    groups = [children[i:i + size] for i in range(0, len(children), size)]
+    out = []
+    for n, group in enumerate(groups, 1):
+        name = title if len(groups) == 1 else f"{title} ({n}/{len(groups)})"
+        out.append({"object": "block", "type": "toggle",
+                    "toggle": {"rich_text": rich(name), "children": group}})
+    return out
+
+
 def link_paragraph(text, url):
     item = {"type": "text", "text": {"content": text[:TEXT_LIMIT]}}
     if url:

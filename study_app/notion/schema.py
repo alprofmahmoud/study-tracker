@@ -9,9 +9,9 @@ PARKING_DB_ID = "4327bba9bba6814e8697c504643d3ba3"
 # Started and Stopped At).
 P_SESSION = "Session"
 P_STARTED = "Started"
-P_DURATION = "Duration (min)"
+P_DURATION = "Duration (h)"
 P_STOPPED_AT = "Stopped At"
-REQUIRED_COLUMNS = [P_SESSION, P_STARTED, P_DURATION, P_STOPPED_AT]
+REQUIRED_COLUMNS = [P_SESSION, P_STARTED, P_STOPPED_AT]
 
 # Logbook DB, OPTIONAL: a rejected column is dropped and the row is still saved;
 # `study setup-notion` creates the missing ones.
@@ -21,6 +21,7 @@ P_TOPIC = "Topic"                # text
 P_COMMIT_MSG = "Commit Message"  # text: the commit subject
 P_COMMIT = "Commit"              # URL: opens the commit on GitHub
 OPTIONAL_SCHEMA = {
+    P_DURATION: {"number": {}},
     P_COURSE: {"select": {}}, P_UNIT: {"rich_text": {}}, P_TOPIC: {"rich_text": {}},
     P_COMMIT_MSG: {"rich_text": {}}, P_COMMIT: {"url": {}},
 }

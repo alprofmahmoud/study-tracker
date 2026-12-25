@@ -1,0 +1,11 @@
+[Unit]
+Description=Study Tracker: close expired sessions and retry uploads
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.atuin/bin:%h/.cargo/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/study-tracker/study check
+
+[Install]
+WantedBy=graphical-session.target

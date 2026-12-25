@@ -91,6 +91,13 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
 ### 4.3 Autocomplete
 `study completion [bash|zsh|fish] [--install]`. The shell scripts are generic; they call `study _complete -- <words>`, which answers from the live argparse parser: commands (with help), options, and values from providers. Course ids come with a description (`description` key of the course if present, else `name`).
 
+### 4.4 Auto-close, upload queue, page layout
+- `expiry.py` holds the one check (watcher, `study check` at login, every command). A pause or unfinished break of `auto_close_hours` ends the session at its start.
+- A failed Notion write moves the session to `queue/`; it is retried by the same check. A session Notion rejects moves to `failed/`.
+- Install the login service: `cp systemd/study-check.service ~/.config/systemd/user/ && systemctl --user enable study-check`.
+- Page: callout, then toggles (Commit, Snapshots, Cycles, Commands, Failed commands, Stats). Hook `snapshot_blocks` replaced `cycle_blocks`.
+- Progress counts child checkboxes only.
+
 ## 5. Decisions where goals conflicted
 
 | Conflict | Decision |

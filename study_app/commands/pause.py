@@ -2,8 +2,11 @@
 import time
 
 from .. import cycles
+from ..expiry import auto_closed
 from ..registry import command
+from ..settings import POMODORO_MIN
 from ..state import load, save, state_lock, watcher_alive
+from ..watcher import launch_session, spawn_watcher
 
 
 def _configure_pause(p):
@@ -45,22 +48,33 @@ def cmd_pause(args):
         watcher_ok = watcher_alive(s)
     print(f"Paused. The clock is stopped with {left} of study time left. Run: study resume")
     if not watcher_ok:
-        print("Warning: the watcher is not running; 'study stop' will close this session.")
+        print("Warning: the watcher is not running; 'study resume' starts a new one.")
 
 
 @command("resume", help="resume a paused study timer")
 def cmd_resume(_args):
     with state_lock():
         s = load()
+        closed = None if s else auto_closed()
+        if closed:
+            launch_session(POMODORO_MIN, closed.get("course"))
+            print("The paused session was auto-closed. Started a new one"
+                  + (f" for {closed['course']}." if closed.get("course") else "."))
+            return
         c = _running_cycle(s)
         if not c:
             return
+        pause = None
         try:
             pause = cycles.resume(c, time.time())
+            save(s)
         except cycles.PauseError as e:
             print(f"Cannot resume: {e}.")
+        if not watcher_alive(s):
+            spawn_watcher(s)
+            print("The watcher was not running: started a new one.")
+        if not pause:
             return
-        save(s)
         left = _left_text(c)
-    paused_min = round((pause["to"] - pause["from"]) / 60, 1)
-    print(f"Resumed after {paused_min} min. {left} of study time left.")
+    paused_h = round((pause["to"] - pause["from"]) / 3600, 2)
+    print(f"Resumed after {paused_h} h. {left} of study time left.")

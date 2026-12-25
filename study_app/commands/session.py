@@ -7,6 +7,7 @@ from ..cycles import is_paused, open_pause, remaining_sec
 from ..notion.logbook import print_recap
 from ..progress import print_where
 from ..registry import CliError, command
+from .. import settings
 from ..settings import POMODORO_MIN, cfg
 from ..state import load, state_lock, watcher_alive
 from ..watcher import launch_session, run_watcher
@@ -42,7 +43,7 @@ def _stale_session_closed(s, args):
     # The watcher is gone (reboot, crash): close the old session first. Its unfinished
     # cycle is merged or saved, the finished ones are sent.
     print("The previous session has no running watcher. Closing it first.")
-    if not finish_session(s, auto=False):
+    if not finish_session(s, auto=False) and settings.STATE_FILE.exists():
         print("Fix the error above and run 'study stop' to retry before starting.")
         return False
     return True

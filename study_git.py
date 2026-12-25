@@ -26,7 +26,7 @@ DEFAULTS = {
     "subject": ["{course_id}", "{unit}", "{topic}", "{files_short}"],
     "body": ["Files ({files_count}): {files}",
              "Lines: +{insertions} -{deletions}",
-             "Session: {session_min} min, {cycles} cycles",
+             "Session: {session_hours} h, {cycles} cycles",
              "Resources: {resources}"],
     "vars": {},
     "host_alias": {},

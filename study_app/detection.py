@@ -78,4 +78,4 @@ def detect_and_store(s, g):
     s["detect"] = decide_session(s, g)
     drop_sensitive(s["detect"])
     s["detect"]["evidence_text"] = sc.evidence_text(s["detect"])
-    s["progress"] = progress_for(s["detect"].get("course"))
+    s["progress"] = progress_for(s["detect"].get("course"), s.get("progress_start"))

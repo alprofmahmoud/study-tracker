@@ -110,8 +110,10 @@ def on_close_push(s, g, state, ctx):
         notify("Snapshots NOT pushed: " + err[:120])
 
 
-def on_cycle_blocks(s, n):
-    return ss.notion_blocks(s, n)
+def on_snapshot_blocks(s):
+    """All snapshots as one list (study_snap builds them per cycle, with a heading)."""
+    return [b for n in sorted({r.get("cycle") for r in s.get("snaps", [])})
+            for b in ss.notion_blocks(s, n) if b["type"] == "paragraph"]
 
 
 # ---------- commands ----------
@@ -182,7 +184,7 @@ def register():
     hooks.on(hooks.SESSION_CLOSING, on_session_closing)
     hooks.on(hooks.SESSION_COMMITTED, on_session_committed)
     hooks.on(hooks.CLOSE_PUSH, on_close_push)
-    hooks.on(hooks.CYCLE_BLOCKS, on_cycle_blocks)
+    hooks.on(hooks.SNAPSHOT_BLOCKS, on_snapshot_blocks)
     command("snap", help="snapshot the work folder now (optional description)",
             configure=_configure_snap, group="snapshots")(cmd_snap)
     command("snaps", help="list every snapshot with its link",

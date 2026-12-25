@@ -17,6 +17,8 @@ LOCK_FILE = STATE_DIR / "session.lock"
 MEDIA_FILE = STATE_DIR / "media.json"      # last polled media (watcher writes, stop reads)
 DISCARD_DIR = STATE_DIR / "discarded"
 HISTORY_DIR = STATE_DIR / "history"        # one small json per closed session
+QUEUE_DIR = STATE_DIR / "queue"            # closed sessions waiting for the Notion upload
+AUTO_CLOSED_FILE = STATE_DIR / "auto_closed.json"   # lets `resume` restart the course
 MAX_HISTORY = 100
 STATE_VERSION = 2                          # layout of session.json
 
@@ -30,7 +32,7 @@ SOUND_FILE = HOME / ".local/share/study-tracker/sounds/alarm_digital_fast.mp3"
 POMODORO_MIN = 25          # study part of one cycle
 WARN_BEFORE_SEC = 30       # desktop warning before the study part ends
 BREAK_BEEP_SEC = 300       # beep every 5 minutes during the break
-BREAK_MAX_SEC = 1800       # a longer break closes the session
+BEEP_UNTIL_SEC = 1800      # no more break beeps after this
 PARTIAL_CAP_SEC = 3000     # an unfinished study part never counts for more than 50 min
 PAUSE_REMIND_SEC = 1800    # reminder while a session stays paused
 WORK_POLL_SEC = 5          # watcher poll interval during the study part

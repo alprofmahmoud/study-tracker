@@ -1,0 +1,71 @@
+"""Auto-close and upload retry: the one shared check, used by the watcher, the login
+service and the start of every `study` command."""
+import json
+import os
+import time
+
+from . import settings, state
+from .closing.session import finish_session, retry_queued
+from .cycles import open_pause
+from .desktop import notify
+from .settings import cfg
+
+
+def pause_limit_sec():
+    return float(cfg().settings.get("auto_close_hours", 4)) * 3600
+
+
+def break_limit_sec():
+    return float(os.environ.get("STUDY_BREAK_MAX_SEC") or pause_limit_sec())
+
+
+def expired_since(s, now):
+    """When the too long pause / break began, or None."""
+    c = (s or {}).get("cycle")
+    if not c:
+        return None
+    if "end" in c:
+        began, limit = c.get("break_start", c["end"]), break_limit_sec()
+    else:
+        p = open_pause(c)
+        if not p:
+            return None
+        began, limit = p["from"], pause_limit_sec()
+    return began if now - began >= limit else None
+
+
+def close_if_expired(now=None):
+    """Takes the state lock. True when the session was closed."""
+    now = time.time() if now is None else now
+    with state.state_lock():
+        s = state.load()
+        since = expired_since(s, now)
+        if since is None:
+            return False
+        s["ended_at"] = since
+        state.save(s)
+        uploaded = finish_session(s, auto=True)
+        course = s.get("course") or (s.get("detect") or {}).get("course")
+        state.write_json_atomic(settings.AUTO_CLOSED_FILE, {"course": course, "at": since})
+        notify("Session auto-closed" + ("." if uploaded else " (upload will be retried)."))
+    return True
+
+
+def auto_closed():
+    """{"course", "at"} of the last auto-closed session, or None."""
+    try:
+        return json.loads(settings.AUTO_CLOSED_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def maintenance():
+    """Never raises: a failure here must not block the command the user typed."""
+    try:
+        if settings.STATE_FILE.exists():
+            close_if_expired()
+        if any(settings.QUEUE_DIR.glob("*.json")):
+            with state.state_lock():
+                retry_queued()
+    except Exception as e:
+        print(f"Session check failed: {e}")

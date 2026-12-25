@@ -15,7 +15,7 @@ OPEN_CYCLE_MERGED = "open_cycle_merged"      # (s, from_n, into_n) stop merged a
 SESSION_CLOSING = "session_closing"          # (s)                state lock held
 SESSION_COMMITTED = "session_committed"      # (s, g)             after commit + push of the session
 CLOSE_PUSH = "close_push"                    # (s, g, state, ctx) every stop
-CYCLE_BLOCKS = "cycle_blocks"                # (s, n) -> Notion blocks appended to a cycle section
+SNAPSHOT_BLOCKS = "snapshot_blocks"          # (s) -> Notion blocks of the one snapshot list
 
 _listeners = defaultdict(list)
 

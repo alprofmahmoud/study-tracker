@@ -39,7 +39,7 @@ def close_open_cycle(s):
     c = s.get("cycle")
     if not c:
         return
-    now = time.time()
+    now = s.get("ended_at") or time.time()   # auto-close: when the pause / break began
     if "end" in c:
         return _save_interrupted_break(s, c, now)
     close_open_pause(c, now)
@@ -63,7 +63,7 @@ def close_open_cycle(s):
 def _save_interrupted_break(s, c, now):
     """The study part is finished and captured, so this is a finished cycle. The break
     is capped like the watcher caps it."""
-    c["break_end"] = min(now, c.get("break_start", c["end"]) + settings.BREAK_MAX_SEC)
+    c["break_end"] = max(min(now, time.time()), c.get("break_start", c["end"]))
     s["cycles"].append(c)
     s["cycle"] = None
     state.save(s)

@@ -64,8 +64,13 @@ def write_json_atomic(path, data):
     os.replace(tmp, path)
 
 
+def queue_path(s):
+    return settings.QUEUE_DIR / f"{int(s['start'])}.json"
+
+
 def save(s):
-    write_json_atomic(settings.STATE_FILE, s)
+    """A queued session (closed, not uploaded yet) is saved to its own file."""
+    write_json_atomic(queue_path(s) if s.get("queued") else settings.STATE_FILE, s)
 
 
 @contextmanager
