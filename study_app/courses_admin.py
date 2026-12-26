@@ -210,15 +210,32 @@ def _add_held(plan, g, edit):
     try:
         if plan.repo_state == "none":
             sg.init_repo(g["work_dir"])
-        sha, state = held.upload(g, cid)
-        if not sha and cid not in held.held_ids(g["work_dir"]):
-            raise held.HeldError("there are no progress files to commit.")
+        sha, _ = held.upload(g, cid)
     except (held.HeldError, sg.GitError) as e:
         edit.restore()
         print(f"REFUSED: {e}\ncourses.toml was restored: {cid} is NOT registered.")
         return
+    if not sha:
+        print(f"Put your *-progress.md files in: {g['work_dir'] / held.progress_rel(g, cid)}")
     print(f"Course {cid} registered. Its progress files stay off the current branch.\n"
           f"Add more parts with: study progress {cid}")
+
+
+def _make_folders(cid, g):
+    """Create <id>/<progress folder> for a new course. Returns the folders created,
+    deepest first, so a refusal can remove them again."""
+    if cid in cfg().courses or not cid or cid.startswith(".") or re.search(r"[/\\*?\[\]]", cid):
+        return []   # validate() explains the refusal
+    folder = sc.progress_folder(cfg(), g["work_dir"], cid)
+    if not folder:
+        return []
+    made = []
+    for path in (folder, *folder.parents):
+        if path == g["work_dir"] or path.exists():
+            break
+        made.append(path)
+    folder.mkdir(parents=True, exist_ok=True)
+    return made
 
 
 def add_course(cid, name=None, track=None, keywords=None, progress=False):
@@ -226,9 +243,12 @@ def add_course(cid, name=None, track=None, keywords=None, progress=False):
     if progress and not g["enabled"]:
         print("REFUSED: --progress needs git, and it is disabled.\nNothing was changed.")
         return
+    made = _make_folders(cid, g) if progress else []
     try:
         plan = validate(cid)
     except Refusal as e:
+        for path in made:
+            path.rmdir()
         print(f"REFUSED: {e}\nNothing was changed.")
         return
     edit = TomlEdit(plan)

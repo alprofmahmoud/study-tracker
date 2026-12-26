@@ -86,6 +86,9 @@ def commit_part(g, cid):
     rel = check_can_hold(g, cid)
     if not (work / rel).is_dir():
         raise HeldError(f"the folder {work / rel} does not exist.")
+    if not any(p.is_file() for p in (work / rel).rglob("*")):
+        _hold(work, cid, rel)   # empty folder: held before the first file arrives
+        return None, [], []
     ref = f"refs/heads/{cid}"
     old = _rev(work, ref)
     remote_tip = _rev(work, f"refs/remotes/{g['remote']}/{cid}")

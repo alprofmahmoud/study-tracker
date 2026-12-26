@@ -77,3 +77,31 @@ def test_add_course_with_progress(tmp_path, monkeypatch, repo):
     assert "NEW1" in toml.read_text()
     assert git(work, "ls-files") == ""
     assert git(remote, "log", "-1", "--format=%s", "NEW1").startswith("progress(NEW1): part 1")
+
+
+def test_add_course_creates_and_holds_an_empty_folder(tmp_path, monkeypatch, repo):
+    work, remote, g, _, _ = repo
+    toml = tmp_path / "courses.toml"
+    toml.write_text("[settings]\n")
+    conf = courses_admin.sc.load_config(toml)
+    monkeypatch.setattr(courses_admin, "cfg", lambda: conf)
+    courses_admin.add_course("NEW2", progress=True)
+    rel = held.progress_rel(g, "NEW2")
+    assert (work / rel).is_dir() and held.held_ids(work) == ["NEW2"]
+    (work / rel / "lec1-progress.md").write_text("- [ ] a\n")
+    held.upload_all(g)
+    assert git(work, "ls-files") == ""
+    assert git(remote, "log", "-1", "--format=%s", "NEW2").startswith("progress(NEW2): part 1")
+
+
+def test_restore_after_clone_holds_again(tmp_path, repo):
+    work, remote, g, cid, rel = repo
+    (work / rel / "lec1-progress.md").write_text("- [ ] a\n")
+    held.upload(g, cid)
+    git(work, "push", "-q", "origin", "main")
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", "-b", "main", str(remote), str(other))
+    git(other, "restore", f"--source=origin/{cid}", "--", rel)
+    held.upload(dict(g, work_dir=other), cid)
+    assert held.held_ids(other) == [cid]
+    assert git(other, "status", "--porcelain") == ""
