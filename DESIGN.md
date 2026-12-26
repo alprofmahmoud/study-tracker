@@ -98,6 +98,11 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
 - Page: callout, then toggles (Commit, Snapshots, Cycles, Commands, Failed commands, Stats). Hook `snapshot_blocks` replaced `cycle_blocks`.
 - Progress counts child checkboxes only.
 
+### 4.5 Held progress (`add-course --progress`, `study progress <id>`)
+- The progress folder is excluded from the current branch (`.git/info/exclude`) and committed to a branch named after the course, without checkout.
+- Each part is one commit: `progress(<id>): part N - files`. Every session close uploads changes.
+- `study progress <id> --publish` commits the folder to the current branch.
+
 ## 5. Decisions where goals conflicted
 
 | Conflict | Decision |

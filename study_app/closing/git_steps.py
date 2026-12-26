@@ -6,7 +6,7 @@ from datetime import datetime
 
 import study_git as sg
 
-from .. import hooks, settings, state
+from .. import held, hooks, settings, state
 from ..cycles import session_totals
 from ..desktop import notify
 from ..settings import cfg, git_settings
@@ -143,6 +143,7 @@ def push_on_close(s, ctx):
     """Runs on EVERY stop, independent of Notion and of finished cycles. `s` is the
     session, or None when there is none. Never raises."""
     try:
+        held.upload_all(ctx.git)
         result, text = ctx.branch_push()
         ctx.report_push(result, text)
         if s is not None:
