@@ -15,7 +15,7 @@ from . import hooks, settings
 from .capture import capture_cycle
 from .capture.media import MediaTracker, read_saved_media
 from .capture.puzzles import collect_puzzles
-from .closing.session import finish_session
+from .closing.session import close_session, upload_closed
 from .expiry import break_limit_sec, close_if_expired, expired_since
 from .cycles import is_paused, new_cycle, open_pause, planned_end, remaining_sec
 from .desktop import kwin_load, lock_screen, locked_hint, notify, play_sound
@@ -148,8 +148,9 @@ def complete_cycle(start, break_end, keep_going):
             return "next"
         s["cycle"] = None
         save(s)
-        finish_session(s, auto=True)
-        return "closed"
+        queued = close_session(s)
+    upload_closed(queued, auto=True)
+    return "closed"
 
 
 def run_break(start, restarted=False):

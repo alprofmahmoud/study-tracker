@@ -1,31 +1,35 @@
-"""finish_session: the closing pipeline. The caller holds the state lock.
+"""The closing pipeline, in two steps.
 
-Every step stores its result in session.json, so a retry (`study stop` or `study start`
-again) never repeats finished work. Returns True only when everything was saved.
+close_session (state lock held, local work only): merge the unfinished cycle, detect the
+course, commit, and move the session to queue/. A new session can start right after.
+
+upload_closed (no state lock, upload lock only): push, snapshots, Lichess, Notion. The
+queue file is removed only when Notion has everything, so an interrupted upload is
+retried at login and by any `study` command.
 """
 import copy
 import json
 
 import study_courses as sc
 
-from .. import hooks, settings, state
+from .. import held, hooks, settings, state
 from ..capture.puzzles import collect_puzzles
 from ..cycles import session_totals
 from ..desktop import kwin_unload, notify
 from ..detection import detect_and_store
 from ..notion.client import describe_error
 from ..notion.logbook import log_idea, log_session
+from ..settings import git_settings
 from .git_steps import (CloseContext, commit_session, push_committed_session,
                         push_on_close, write_history)
 from .open_cycle import archive_cycle, close_open_cycle
 
 
-def prepare_session(s, ctx):
-    """Before the Notion write: decide the course, then commit and push. A failure here
-    never blocks the Notion write (it is shown in the row instead)."""
+def _commit_locally(s, g):
+    """Decide the course and commit. A failure never blocks the close (it is shown in
+    the Notion row instead). No network here."""
     if not s["cycles"] or "page_id" in s:
         return  # the Notion row exists: freeze its content so a resumed body upload lines up
-    g = ctx.git
     try:
         if "detect" not in s:
             detect_and_store(s, g)
@@ -35,8 +39,6 @@ def prepare_session(s, ctx):
         if (s.get("git") or {}).get("status") in (None, "failed", "skipped"):
             s["git"] = commit_session(s, g)
             state.save(s)
-        push_committed_session(s, ctx)
-        hooks.emit(hooks.SESSION_COMMITTED, s=s, g=g)
         write_history(s)
     except Exception as e:  # keep the session closable whatever happens
         print(f"Detection / git step failed: {e}")
@@ -130,37 +132,70 @@ def _print_success(s, auto):
     _print_commit_result(s, auto)
 
 
-def finish_session(s, auto):
+def close_session(s):
+    """Step 1 (caller holds the state lock). Returns the queue file of the session."""
     _merge_open_cycle(s)
     hooks.emit(hooks.SESSION_CLOSING, s=s)
-    ctx = CloseContext.create()
-    page_existed = "page_id" in s
-    prepare_session(s, ctx)
-    ctx.notebook_ran = bool(s["cycles"]) and not page_existed
-    push_on_close(s, ctx)  # independent of Notion, also with no finished cycle
-    try:
-        _write_to_notion(s)
-        settings.STATE_FILE.unlink(missing_ok=True)  # everything saved: the session is closed
-    except Exception as e:  # not only network errors: the watcher must never die on it
-        print(f"Notion write FAILED: {describe_error(e)}")
-        _queue(s)
-        print("Session queued: the upload is retried at login and by any 'study' command.")
-        if auto:
-            notify("Notion write FAILED. It will be retried.")
-        return False
-    _print_success(s, auto)
-    if settings.KWIN_MANAGED:
-        kwin_unload()
-    return True
-
-
-def _queue(s):
-    """Move the session out of session.json so a new one can start."""
+    g = git_settings()
+    _commit_locally(s, g)
+    held.commit_all(g)
     s["queued"] = True
     state.save(s)
     settings.STATE_FILE.unlink(missing_ok=True)
     if settings.KWIN_MANAGED:
-        kwin_unload()
+        kwin_unload()  # here, never later: a new session may load it right after
+    return state.queue_path(s)
+
+
+def _push_session(s):
+    """Everything git sends for this session. A failure is shown, never raised."""
+    ctx = CloseContext.create()
+    try:
+        push_committed_session(s, ctx)
+        if s["cycles"] and "page_id" not in s:
+            hooks.emit(hooks.SESSION_COMMITTED, s=s, g=ctx.git)
+            ctx.notebook_ran = True
+    except Exception as e:
+        print(f"Push step failed: {e}")
+    push_on_close(s, ctx)  # independent of Notion, also with no finished cycle
+    if "detect" in s:
+        write_history(s)  # now with the push result
+
+
+def _upload(path):
+    """Upload one queue file (upload lock held). Returns (result, session), result being
+    "done", "retry" or "rejected"."""
+    s = json.loads(path.read_text())
+    _push_session(s)
+    try:
+        _write_to_notion(s)
+    except Exception as e:  # not only network errors: the watcher must never die on it
+        print(f"Notion write FAILED: {describe_error(e)}")
+        rejected = isinstance(e, RuntimeError) or getattr(e, "code", None) == 400
+        return ("rejected" if rejected else "retry"), s
+    path.unlink(missing_ok=True)
+    return "done", s
+
+
+def upload_closed(path, auto):
+    """Step 2 for the session just closed. Call WITHOUT the state lock. Waits for a
+    running upload, prints the result. False when it stays queued."""
+    with state.upload_lock(wait=True):
+        if not path.exists():
+            print("Already uploaded by another 'study' process.")
+            return True
+        try:
+            result, s = _upload(path)
+        except Exception as e:  # the queue file stays
+            print(f"Upload failed: {e}")
+            result = "retry"
+    if result == "done":
+        _print_success(s, auto)
+        return True
+    print("Session queued: the upload is retried at login and by any 'study' command.")
+    if auto:
+        notify("Notion write FAILED. It will be retried.")
+    return False
 
 
 def retry_queued():
@@ -168,26 +203,25 @@ def retry_queued():
     A rejected session moves to failed/; any other failure stops the run."""
     for path in sorted(settings.QUEUE_DIR.glob("*.json")):
         try:
-            s = json.loads(path.read_text())
+            result, _ = _upload(path)
         except (OSError, ValueError):
-            continue
-        push_committed_session(s, CloseContext.create())
-        try:
-            _write_to_notion(s)
-        except Exception as e:
-            print(f"Queued upload still failing: {describe_error(e)}")
-            rejected = isinstance(e, RuntimeError) or getattr(e, "code", None) == 400
-            if not rejected:
-                return  # temporary: try again later
+            continue  # unreadable file: leave it, try the next
+        if result == "done":
+            print("Uploaded a queued session to Notion.")
+        if result == "retry":
+            return
+        if result == "rejected":
             failed = settings.QUEUE_DIR.parent / "failed"
             failed.mkdir(parents=True, exist_ok=True)
             path.replace(failed / path.name)
             notify("A queued session was moved to failed/.")
-            continue
-        path.unlink(missing_ok=True)
-        print("Uploaded a queued session to Notion.")
 
 
-def stop_without_session():
-    """`study stop` with no session still pushes any local commits and snapshot refs."""
+def commit_without_session():
+    """`study stop` with no session, step 1 (state lock held)."""
+    held.commit_all(git_settings())
+
+
+def push_without_session():
+    """Step 2: push any local commits and snapshot refs (no state lock)."""
     push_on_close(None, CloseContext.create())

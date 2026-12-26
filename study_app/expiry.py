@@ -5,7 +5,7 @@ import os
 import time
 
 from . import settings, state
-from .closing.session import finish_session, retry_queued
+from .closing.session import close_session, retry_queued, upload_closed
 from .cycles import open_pause
 from .desktop import notify
 from .settings import cfg
@@ -35,7 +35,7 @@ def expired_since(s, now):
 
 
 def close_if_expired(now=None):
-    """Takes the state lock. True when the session was closed."""
+    """Closes under the state lock, uploads after it. True when the session was closed."""
     now = time.time() if now is None else now
     with state.state_lock():
         s = state.load()
@@ -44,10 +44,11 @@ def close_if_expired(now=None):
             return False
         s["ended_at"] = since
         state.save(s)
-        uploaded = finish_session(s, auto=True)
+        queued = close_session(s)
         course = s.get("course") or (s.get("detect") or {}).get("course")
         state.write_json_atomic(settings.AUTO_CLOSED_FILE, {"course": course, "at": since})
-        notify("Session auto-closed" + ("." if uploaded else " (upload will be retried)."))
+    uploaded = upload_closed(queued, auto=True)
+    notify("Session auto-closed" + ("." if uploaded else " (upload will be retried)."))
     return True
 
 

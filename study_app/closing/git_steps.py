@@ -69,7 +69,7 @@ def commit_session(s, g):
 class CloseContext:
     """Per-close state, so one close never pushes, prints or notifies twice."""
     git: dict
-    notebook_ran: bool = False   # the snapshot notebook was already pushed by prepare_session
+    notebook_ran: bool = False   # the snapshot notebook was already pushed for this session
     _push: tuple = None
     _reported: bool = False
 
@@ -118,7 +118,7 @@ def push_on_close(s, ctx):
     """Runs on EVERY stop, independent of Notion and of finished cycles. `s` is the
     session, or None when there is none. Never raises."""
     try:
-        held.upload_all(ctx.git)
+        held.push_all(ctx.git)
         result, text = ctx.branch_push()
         ctx.report_push(result, text)
         if s is not None:

@@ -121,6 +121,8 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
 - After a resume, the first window of the new segment is assumed active from the segment start (the journal has no focus event before it), same limitation as at the start of every cycle.
 - A forgotten pause is reminded every 30 min and auto-closed after `auto_close_hours` (see 4.4).
 - The password filter matches known patterns only; it cannot catch every tool.
-- `study stop` and auto-close still hold the state lock while they push and upload.
+- Closing has two steps: `close_session` (state lock, local only) moves the session to `queue/`;
+  `upload_closed` (upload lock) pushes and writes Notion. Never take the upload lock while
+  holding the state lock.
 - `add-course` now also refuses ids containing a backslash.
 - Original spec sections 5 to 10 still describe the behaviour.

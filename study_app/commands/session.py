@@ -3,12 +3,12 @@ import argparse
 import difflib
 from datetime import datetime
 
-from ..closing.session import finish_session, stop_without_session
+from ..closing.session import (close_session, commit_without_session,
+                               push_without_session, upload_closed)
 from ..cycles import is_paused, open_pause, remaining_sec
 from ..notion.logbook import print_recap
 from ..progress import print_where
 from ..registry import CliError, command
-from .. import settings
 from ..settings import POMODORO_MIN, cfg
 from ..state import load, state_lock, watcher_alive
 from ..watcher import launch_session, run_watcher
@@ -42,19 +42,11 @@ def _check_course(course):
                    "Add it with: study add-course <id>")
 
 
-def _stale_session_closed(s, args):
-    """Handle an existing session. True when `start` may go on."""
-    if watcher_alive(s):
-        print("A session is already active.")
-        cmd_status(args)
-        return False
-    # The watcher is gone (reboot, crash): close the old session first. Its unfinished
-    # cycle is merged or saved, the finished ones are sent.
+def _close_stale_session(s):
+    """The watcher of `s` is gone (reboot, crash): close it before starting. Returns
+    its queue file (caller holds the state lock and uploads after releasing it)."""
     print("The previous session has no running watcher. Closing it first.")
-    if not finish_session(s, auto=False) and settings.STATE_FILE.exists():
-        print("Fix the error above and run 'study stop' to retry before starting.")
-        return False
-    return True
+    return close_session(s)
 
 
 def _print_start_info(course, minutes):
@@ -76,12 +68,19 @@ def _print_start_info(course, minutes):
          configure=_configure_start)
 def cmd_start(args):
     course = _check_course(args.course)
+    queued = None
     with state_lock():
         s = load()
-        if s and not _stale_session_closed(s, args):
+        if s and watcher_alive(s):
+            print("A session is already active.")
+            cmd_status(args)
             return
+        if s:
+            queued = _close_stale_session(s)
         minutes = args.minutes if args.minutes else POMODORO_MIN
         launch_session(minutes, course)
+    if queued:
+        upload_closed(queued, auto=False)  # before the recap, which reads Notion
     _print_start_info(course, minutes)
 
 
@@ -125,11 +124,15 @@ def cmd_stop(_args):
     The push check also runs when there is no session."""
     with state_lock():
         s = load()
-        if not s:
+        if s:
+            queued = close_session(s)
+        else:
             print("No active session.")
-            stop_without_session()
-            return
-        finish_session(s, auto=False)
+            commit_without_session()
+    if s:
+        upload_closed(queued, auto=False)
+    else:
+        push_without_session()
 
 
 # ---------- internal ----------

@@ -142,23 +142,32 @@ def push_branch(g, cid):
     return "ok", f"Pushed branch {cid} to {remote}."
 
 
-def upload(g, cid):
-    """commit_part + push, with the printed report."""
+def _commit_and_report(g, cid):
     sha, files, skipped = commit_part(g, cid)
     for x in skipped:
         print(f"  not committed: {x['path']} ({x['reason']})")
     if sha:
         print(f"Committed {sha[:7]} to branch {cid}: {len(files)} file(s).")
+    return sha
+
+
+def _push_and_report(g, cid):
     state, text = push_branch(g, cid)
     if state == "failed":
         print(f"Push FAILED (retried at the next stop): {text}")
     elif text:
         print(text)
-    return sha, state
+    return state
 
 
-def upload_all(g):
-    """Run at every session close. Never raises."""
+def upload(g, cid):
+    """commit_part + push, with the printed report."""
+    sha = _commit_and_report(g, cid)
+    return sha, _push_and_report(g, cid)
+
+
+def _each_held(g, action, what):
+    """Run action(g, cid) for every held course. Never raises."""
     if not g["enabled"] or not sg.is_repo(g["work_dir"]):
         return
     try:
@@ -168,6 +177,21 @@ def upload_all(g):
         return
     for cid in ids:
         try:
-            upload(g, cid)
+            action(g, cid)
         except Exception as e:
-            print(f"Progress upload of {cid} failed: {e}")
+            print(f"Progress {what} of {cid} failed: {e}")
+
+
+def commit_all(g):
+    """Local only: safe under the state lock."""
+    _each_held(g, _commit_and_report, "commit")
+
+
+def push_all(g):
+    """Network: call without the state lock."""
+    _each_held(g, _push_and_report, "push")
+
+
+def upload_all(g):
+    commit_all(g)
+    push_all(g)
