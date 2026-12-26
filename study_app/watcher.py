@@ -152,15 +152,16 @@ def complete_cycle(start, break_end, keep_going):
         return "closed"
 
 
-def run_break(start):
-    """Break flow, right after the lock. Env overrides exist for testing short breaks."""
+def run_break(start, restarted=False):
+    """Break flow, right after the lock. A restarted watcher does not wait for a lock:
+    an unlocked screen simply means the break is over. Env overrides exist for testing short breaks."""
     beep_every = float(os.environ.get("STUDY_BREAK_BEEP_SEC", settings.BREAK_BEEP_SEC))
     max_break = break_limit_sec()
     c = current_cycle(start)
     if not c or "break_start" not in c:
         return "gone"
     break_start = c["break_start"]
-    while locked_hint() is not True:  # the hint can take a moment to flip to "locked"
+    while not restarted and locked_hint() is not True:  # the hint can take a moment to flip to "locked"
         if time.time() - break_start > 15:
             notify("Could not confirm the screen lock. This cycle is saved without a break.")
             return complete_cycle(start, break_start, keep_going=False)
@@ -190,6 +191,7 @@ def run_watcher(start):
     s, c = load(), current_cycle(start)
     if s and c:
         tracker.items = read_saved_media(s, c)   # a restarted watcher keeps what it had
+    restarted_in_break = bool(c and "end" in c)
     while True:
         c = current_cycle(start)
         if not (c and "end" in c):   # a restarted watcher may find a break in progress
@@ -200,6 +202,8 @@ def run_watcher(start):
                 continue
             if outcome == "gone":
                 return
-        if run_break(start) != "next":
+        outcome = run_break(start, restarted_in_break)
+        restarted_in_break = False
+        if outcome != "next":
             return  # session closed (break too long) or stopped meanwhile
         tracker.reset()

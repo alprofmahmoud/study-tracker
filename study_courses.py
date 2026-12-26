@@ -59,7 +59,7 @@ DEFAULTS = {
 
 
 COURSE_KEYS = {"id", "name", "track", "keywords", "keyword_sources", "exclude", "rule",
-               "progress_dir"}
+               "progress_dir", "description"}
 
 
 class _Safe(dict):

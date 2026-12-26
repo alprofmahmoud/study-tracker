@@ -119,6 +119,8 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
 ## 6. Known limits (new or changed)
 - Tested with test doubles of the three helper modules and fake desktop tools, plus a real end-to-end run (start, pause, resume, stop). Still untested against real Notion, KWin, atuin, playerctl.
 - After a resume, the first window of the new segment is assumed active from the segment start (the journal has no focus event before it), same limitation as at the start of every cycle.
-- A forgotten pause keeps the session open until `study stop` (a reminder notification repeats every 30 min).
+- A forgotten pause is reminded every 30 min and auto-closed after `auto_close_hours` (see 4.4).
+- The password filter matches known patterns only; it cannot catch every tool.
+- `study stop` and auto-close still hold the state lock while they push and upload.
 - `add-course` now also refuses ids containing a backslash.
 - Original spec sections 5 to 10 still describe the behaviour.

@@ -1,6 +1,6 @@
 import time
 
-from study_app import cycles as cy, settings, state
+from study_app import cycles as cy, settings
 from study_app.closing import open_cycle
 from study_app.detection import forced_hit
 

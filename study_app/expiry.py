@@ -65,7 +65,8 @@ def maintenance():
         if settings.STATE_FILE.exists():
             close_if_expired()
         if any(settings.QUEUE_DIR.glob("*.json")):
-            with state.state_lock():
-                retry_queued()
+            with state.upload_lock() as free:
+                if free:
+                    retry_queued()
     except Exception as e:
         print(f"Session check failed: {e}")

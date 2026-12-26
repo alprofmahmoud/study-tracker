@@ -35,6 +35,7 @@ BREAK_BEEP_SEC = 300       # beep every 5 minutes during the break
 BEEP_UNTIL_SEC = 1800      # no more break beeps after this
 PARTIAL_CAP_SEC = 3000     # an unfinished study part never counts for more than 50 min
 PAUSE_REMIND_SEC = 1800    # reminder while a session stays paused
+RESUME_WINDOW_SEC = 86400  # `resume` restarts an auto-closed course only this long
 WORK_POLL_SEC = 5          # watcher poll interval during the study part
 BREAK_POLL_SEC = 2         # watcher poll interval during the break
 

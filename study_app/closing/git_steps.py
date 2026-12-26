@@ -9,6 +9,7 @@ import study_git as sg
 from .. import held, hooks, settings, state
 from ..cycles import session_totals
 from ..desktop import notify
+from ..push import push_current_branch
 from ..settings import cfg, git_settings
 
 
@@ -63,32 +64,6 @@ def commit_session(s, g):
 
 
 # ---------- push ----------
-
-def push_current_branch(g):
-    """Push the current branch when it has commits the remote lacks.
-    Returns (state, text); state: ok | nothing | off | no_remote | no_branch | failed.
-    Never raises."""
-    if not g["enabled"]:
-        return "off", "git is disabled"
-    if not g["push"]:
-        return "off", "push is off"
-    work = g["work_dir"]
-    try:
-        if not sg.is_repo(work):
-            return "off", f"{work} is not a git repo"
-        if sg.remote_url(work, g["remote"]) is None:
-            return "no_remote", (f"no remote named '{g['remote']}' "
-                                 f"(git remote add {g['remote']} git@github.com:USER/REPO.git)")
-        ahead = sg.unpushed(work, g["remote"])
-        if not ahead["branch"]:
-            return "no_branch", "Nothing to push (no commit yet, or HEAD is detached)."
-        if ahead["ahead"] == 0:
-            return "nothing", ""
-        sg.push(work, g["remote"])
-        return "ok", f"Pushed {ahead['ahead']} commit(s) to {g['remote']}/{ahead['branch']}."
-    except Exception as e:  # a new step must never break the close (GitError included)
-        return "failed", str(e)
-
 
 @dataclass
 class CloseContext:

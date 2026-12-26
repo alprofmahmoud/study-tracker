@@ -53,6 +53,6 @@ def cmd_where(args):
         return
     if args.id:
         folder = sc.progress_folder(c, git_settings()["work_dir"], args.id)
-        print(f"No progress files for {args.id}. Expected *-process.md files in: {folder}")
+        print(f"No progress files for {args.id}. Expected *-progress.md files in: {folder}")
     else:
         print("No course has progress files yet.")

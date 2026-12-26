@@ -6,10 +6,10 @@ import study_courses as sc
 
 from .. import hooks
 from ..capture.puzzles import puzzle_summary
-from ..cycles import (break_seconds, cycle_span, extra_sec, paused_seconds,
+from ..cycles import (break_seconds, cycle_span, extra_sec,
                       session_totals, study_seconds)
 from ..privacy import is_sensitive, safe_text
-from .blocks import (bullet, callout, code_blocks, heading, link_paragraph, paragraph,
+from .blocks import (bullet, callout, code_blocks, link_paragraph, paragraph,
                      table, toggles)
 
 MAX_CYCLE_ROWS = 90    # rows of the cycles table

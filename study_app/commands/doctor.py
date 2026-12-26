@@ -125,7 +125,7 @@ def _course_progress_ok(r, cid, work):
     if not scan["folder_exists"]:
         r.line("WARN", f"{cid}: no progress folder ({folder})")
     elif not scan["files"]:
-        r.line("WARN", f"{cid}: no *-process.md file in {folder}")
+        r.line("WARN", f"{cid}: no *-progress.md file in {folder}")
     else:
         empty = [f["name"] for f in scan["files"] if not f["items"]]
         if empty:

@@ -245,15 +245,19 @@ def commit(work, message, paths=None):
     return check(run(["rev-parse", "HEAD"], work, timeout=10), "git rev-parse").stdout.strip()
 
 
+def ssh_env(work, timeout=15):
+    """Environment that keeps ssh from asking for a passphrase or a host key in the
+    background. Empty when the user already configured their own ssh command."""
+    if "GIT_SSH_COMMAND" in os.environ or run(
+            ["config", "core.sshCommand"], work, timeout=10).stdout.strip():
+        return {}
+    return {"GIT_SSH_COMMAND": f"ssh -o BatchMode=yes -o ConnectTimeout={timeout}"}
+
+
 def push(work, remote):
     branch = check(run(["rev-parse", "--abbrev-ref", "HEAD"], work, timeout=10),
                    "git rev-parse").stdout.strip()
-    env = {}
-    # never wait for a passphrase or a host-key question in the background
-    if "GIT_SSH_COMMAND" not in os.environ and not run(
-            ["config", "core.sshCommand"], work, timeout=10).stdout.strip():
-        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
-    check(run(["push", "-u", remote, branch], work, timeout=90, env=env), "git push")
+    check(run(["push", "-u", remote, branch], work, timeout=90, env=ssh_env(work)), "git push")
 
 
 def repo_state(work):
@@ -334,10 +338,8 @@ def commit_url(g, work, sha):
 
 def ls_remote(work, remote):
     """For 'study doctor': can we reach the remote without any prompt?"""
-    env = {}
-    if "GIT_SSH_COMMAND" not in os.environ:
-        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=10"
-    check(run(["ls-remote", "--heads", remote], work, timeout=30, env=env), "git ls-remote")
+    check(run(["ls-remote", "--heads", remote], work, timeout=30, env=ssh_env(work, 10)),
+          "git ls-remote")
 
 
 def unstage_path(work, path):

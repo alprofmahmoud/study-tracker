@@ -1,4 +1,5 @@
 """start, stop, status and the internal watcher entry."""
+import argparse
 import difflib
 from datetime import datetime
 
@@ -15,11 +16,18 @@ from ..watcher import launch_session, run_watcher
 
 # ---------- start ----------
 
+def _positive_minutes(text):
+    value = float(text)
+    if not 0 < value < float("inf"):
+        raise argparse.ArgumentTypeError("must be a positive number")
+    return value
+
+
 def _configure_start(p):
     p.add_argument("course", nargs="?",
                    help="course id from courses.toml to track (default: detect it)"
                    ).completer = "courses"
-    p.add_argument("--minutes", type=float, help="override cycle length (for testing)")
+    p.add_argument("--minutes", type=_positive_minutes, help="override cycle length (for testing)")
 
 
 def _check_course(course):

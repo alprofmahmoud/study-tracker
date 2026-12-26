@@ -164,7 +164,7 @@ def _queue(s):
 
 
 def retry_queued():
-    """Upload the queued sessions, oldest first (caller holds the state lock).
+    """Upload the queued sessions, oldest first (caller holds the upload lock).
     A rejected session moves to failed/; any other failure stops the run."""
     for path in sorted(settings.QUEUE_DIR.glob("*.json")):
         try:

@@ -4,7 +4,7 @@ import time
 from .. import cycles
 from ..expiry import auto_closed
 from ..registry import command
-from ..settings import POMODORO_MIN
+from ..settings import POMODORO_MIN, RESUME_WINDOW_SEC
 from ..state import load, save, state_lock, watcher_alive
 from ..watcher import launch_session, spawn_watcher
 
@@ -56,6 +56,9 @@ def cmd_resume(_args):
     with state_lock():
         s = load()
         closed = None if s else auto_closed()
+        if closed and time.time() - closed["at"] > RESUME_WINDOW_SEC:
+            print("The auto-closed session is too old to resume. Run: study start")
+            return
         if closed:
             launch_session(POMODORO_MIN, closed.get("course"))
             print("The paused session was auto-closed. Started a new one"
@@ -63,6 +66,10 @@ def cmd_resume(_args):
             return
         c = _running_cycle(s)
         if not c:
+            return
+        if "end" in c and not watcher_alive(s):
+            spawn_watcher(s)
+            print("The watcher was not running during the break: started a new one.")
             return
         pause = None
         try:

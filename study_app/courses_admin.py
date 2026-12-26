@@ -14,7 +14,7 @@ import study_courses as sc
 import study_git as sg
 
 from . import held
-from .closing.git_steps import CloseContext
+from .push import push_current_branch
 from .settings import cfg, git_settings
 
 
@@ -143,7 +143,7 @@ def commit_course(plan, g):
 
 
 def push_report(g, sha):
-    result, text = CloseContext(g).branch_push()
+    result, text = push_current_branch(g)
     if result == "ok":
         print(text)
         url = sg.commit_url(g, g["work_dir"], sha)
@@ -194,7 +194,7 @@ def _publish(g, cid):
             raise held.HeldError("nothing to publish.")
         sha = sg.commit(work, f"progress({cid}): publish\n", paths=[rel])
     except (held.HeldError, sg.GitError):
-        held._hold(work, cid, rel)
+        held.hold(work, cid, rel)
         raise
     print(f"Published {len(staged)} file(s) of {cid} in commit {sha[:7]}.")
     for x in skipped:
@@ -212,6 +212,8 @@ def _add_held(plan, g, edit):
             sg.init_repo(g["work_dir"])
         sha, _ = held.upload(g, cid)
     except (held.HeldError, sg.GitError) as e:
+        if sg.is_repo(g["work_dir"]):
+            held.release(g["work_dir"], cid)
         edit.restore()
         print(f"REFUSED: {e}\ncourses.toml was restored: {cid} is NOT registered.")
         return

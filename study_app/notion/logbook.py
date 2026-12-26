@@ -1,7 +1,7 @@
 """The Logbook row of a session, parked ideas, the start-of-session recap, and the
 Notion column maintenance."""
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .. import state
 from ..cycles import session_totals
@@ -94,6 +94,21 @@ def _has_table(blocks):
                for b in blocks)
 
 
+def _find_row(props):
+    """Id of a row with the same start time and title, or None. Used when an earlier
+    create may have succeeded although its answer never arrived."""
+    started = datetime.fromisoformat(props[P_STARTED]["date"]["start"])
+    title = props[P_SESSION]["title"][0]["text"]["content"]
+    window = [{"property": P_STARTED, "date": {op: (started + delta).isoformat()}}
+              for op, delta in (("on_or_after", -timedelta(minutes=1)),
+                                ("on_or_before", timedelta(minutes=1)))]
+    res = request("POST", f"databases/{LOGBOOK_DB_ID}/query", {"filter": {"and": window}})
+    for row in res.get("results", []):
+        if plain(row["properties"][P_SESSION]["title"]) == title:
+            return row["id"]
+    return None
+
+
 def _create_row(s, props, optional):
     """Create the row with the first 100 blocks. If Notion refuses the body (most likely
     the table blocks) the same tables are built as text; remembered in the session so a
@@ -128,7 +143,21 @@ def log_session(s):
     course = d.get("course") or d.get("track") or "Other"
     props = _required_properties(s, totals, start_dt, course)
     optional = _optional_properties(d, g, course, totals)
-    blocks = body_blocks(s) if "page_id" in s else _create_row(s, props, optional)
+    resumed = "page_id" in s
+    if not resumed and s.get("create_tried"):
+        found = _find_row(props)
+        if found:
+            s["page_id"], s["body_sent"], resumed = found, 0, True
+    if resumed:
+        blocks = body_blocks(s)
+        # Count what really arrived: an append may have succeeded without an answer.
+        s["body_sent"] = max(s.get("body_sent", 0),
+                             min(len(_children(s["page_id"])), len(blocks)))
+        state.save(s)
+    else:
+        s["create_tried"] = True
+        state.save(s)
+        blocks = _create_row(s, props, optional)
     # Notion takes 100 blocks per request: the rest is appended in chunks
     while s["body_sent"] < len(blocks):
         chunk = _chunk(blocks[s["body_sent"]:])

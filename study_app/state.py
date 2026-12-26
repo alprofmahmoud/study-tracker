@@ -83,6 +83,20 @@ def state_lock():
         yield
 
 
+@contextmanager
+def upload_lock():
+    """Lock of the upload queue. Yields False when another process is uploading, so
+    slow network calls never block the session commands."""
+    settings.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(settings.STATE_DIR / "upload.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
 def session_of(start):
     """The active session if it is the one started at `start` (caller holds the lock)."""
     s = load()

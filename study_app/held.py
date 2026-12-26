@@ -43,7 +43,7 @@ def held_ids(work):
     return [x[len(MARK):] for x in _lines(work) if x.startswith(MARK)]
 
 
-def _hold(work, cid, rel):
+def hold(work, cid, rel):
     if cid in held_ids(work):
         return
     path = _exclude_file(work)
@@ -86,8 +86,10 @@ def commit_part(g, cid):
     rel = check_can_hold(g, cid)
     if not (work / rel).is_dir():
         raise HeldError(f"the folder {work / rel} does not exist.")
+    # Held first: even when every file is filtered out, later files must not
+    # reach the current branch.
+    hold(work, cid, rel)
     if not any(p.is_file() for p in (work / rel).rglob("*")):
-        _hold(work, cid, rel)   # empty folder: held before the first file arrives
         return None, [], []
     ref = f"refs/heads/{cid}"
     old = _rev(work, ref)
@@ -122,8 +124,6 @@ def commit_part(g, cid):
             args = ["commit-tree", tree, *(["-p", parent] if parent else []), "-F", "-"]
             sha = _git(work, *args, input=message)
             _git(work, "update-ref", ref, sha, old or "")
-    if sha or old or remote_tip:
-        _hold(work, cid, rel)
     return sha, files, skipped
 
 
@@ -135,12 +135,8 @@ def push_branch(g, cid):
         return "off", ""
     if _rev(work, f"refs/remotes/{remote}/{cid}") == tip:
         return "nothing", ""
-    env = {}
-    if "GIT_SSH_COMMAND" not in os.environ and not sg.run(
-            ["config", "core.sshCommand"], work, timeout=10).stdout.strip():
-        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
     try:
-        _git(work, "push", remote, f"refs/heads/{cid}:refs/heads/{cid}", env=env, timeout=90)
+        _git(work, "push", remote, f"refs/heads/{cid}:refs/heads/{cid}", env=sg.ssh_env(work), timeout=90)
     except sg.GitError as e:
         return "failed", str(e)
     return "ok", f"Pushed branch {cid} to {remote}."

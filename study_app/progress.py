@@ -1,4 +1,4 @@
-"""Course progress from the *-process.md files (read-only, see study_courses)."""
+"""Course progress from the *-progress.md files (read-only, see study_courses)."""
 import study_courses as sc
 
 from .settings import cfg, git_settings

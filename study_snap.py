@@ -101,6 +101,18 @@ def _head(work):
         return None
 
 
+def _ssh_env(work):
+    """Keep ssh from asking questions in the background (unless the user set their own)."""
+    if "GIT_SSH_COMMAND" in os.environ:
+        return {}
+    try:
+        if _git(work, ["config", "core.sshCommand"], timeout=10):
+            return {}
+    except SnapError:
+        pass  # not set
+    return {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15"}
+
+
 def session_id(s):
     return time.strftime("%Y%m%d-%H%M%S", time.localtime(s["start"]))
 
@@ -170,16 +182,8 @@ def push(s, work, remote):
     n = len(s.get("snaps", []))
     if not n or s.get("snaps_pushed") == n:
         return None
-    env = {}
-    if "GIT_SSH_COMMAND" not in os.environ:
-        try:
-            has_cfg = bool(_git(work, ["config", "core.sshCommand"], timeout=10))
-        except SnapError:
-            has_cfg = False
-        if not has_cfg:
-            env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
     try:
-        _git(work, ["push", remote, f"{REF_ROOT}/*:{REF_ROOT}/*"], env=env, timeout=90)
+        _git(work, ["push", remote, f"{REF_ROOT}/*:{REF_ROOT}/*"], env=_ssh_env(work), timeout=90)
     except SnapError as e:
         s["snaps_push_error"] = str(e)
         return str(e)
@@ -200,15 +204,7 @@ def push_all(work, remote):
         if not _git(work, ["for-each-ref", "--count=1", "--format=%(refname)", f"{REF_ROOT}/"],
                     timeout=30):
             return None  # no snapshot refs: nothing to send, no network
-        env = {}
-        if "GIT_SSH_COMMAND" not in os.environ:
-            try:
-                has_cfg = bool(_git(work, ["config", "core.sshCommand"], timeout=10))
-            except SnapError:
-                has_cfg = False
-            if not has_cfg:
-                env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
-        _git(work, ["push", remote, f"{REF_ROOT}/*:{REF_ROOT}/*"], env=env, timeout=90)
+        _git(work, ["push", remote, f"{REF_ROOT}/*:{REF_ROOT}/*"], env=_ssh_env(work), timeout=90)
     except SnapError as e:
         return str(e)
     return None

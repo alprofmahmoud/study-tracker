@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from study_app import cycles as cy, settings, state
+from study_app import cycles as cy, state
 
 ROOT = Path(__file__).resolve().parent.parent
 
