@@ -17,6 +17,9 @@ LOCK_FILE = STATE_DIR / "session.lock"
 MEDIA_FILE = STATE_DIR / "media.json"      # last polled media (watcher writes, stop reads)
 DISCARD_DIR = STATE_DIR / "discarded"
 HISTORY_DIR = STATE_DIR / "history"        # one small json per closed session
+BACKUP_DIR = STATE_DIR / "backups"         # copies of courses.toml before each edit
+FAILED_DIR = STATE_DIR / "failed"          # sessions Notion rejected
+ERROR_LOG = STATE_DIR / "errors.log"       # tracebacks of swallowed errors
 QUEUE_DIR = STATE_DIR / "queue"            # closed sessions waiting for the Notion upload
 AUTO_CLOSED_FILE = STATE_DIR / "auto_closed.json"   # lets `resume` restart the course
 MAX_HISTORY = 100
@@ -43,7 +46,7 @@ BREAK_POLL_SEC = 2         # watcher poll interval during the break
 # True: `start` loads the collector and a successful close unloads it. Set to False
 # when something else (autostart, systemd) keeps it loaded all the time.
 KWIN_MANAGED = True
-KWIN_SCRIPT = HOME / "study-tracker/kwin/study-collector.js"
+KWIN_SCRIPT = Path(__file__).resolve().parent.parent / "kwin/study-collector.js"
 KWIN_PLUGIN = "studycollector"
 
 # The executable the detached watcher is started from (set by the `study` script).

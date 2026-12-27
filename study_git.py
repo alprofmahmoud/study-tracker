@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from pathlib import Path
 
 from study_courses import render
+from study_gitproc import GitProcessError, batch_ssh_env, run_git
 
 DEFAULTS = {
     "enabled": True,
@@ -69,22 +69,10 @@ def settings(raw):
 
 
 def run(args, cwd, timeout=30, input=None, env=None):
-    full_env = os.environ.copy()
-    full_env["GIT_TERMINAL_PROMPT"] = "0"
-    if env:
-        full_env.update(env)
     try:
-        return subprocess.run(
-            ["git", "-c", "core.quotepath=false", *args], cwd=str(cwd), input=input,
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env=full_env,
-        )
-    except FileNotFoundError:
-        raise GitError("git is not installed")
-    except subprocess.TimeoutExpired:
-        raise GitError(f"git {args[0]} timed out after {timeout}s")
-    except OSError as e:
-        raise GitError(str(e))
+        return run_git(args, cwd, timeout=timeout, input=input, env=env)
+    except GitProcessError as e:
+        raise GitError(str(e)) from e
 
 
 def check(r, what):
@@ -130,17 +118,15 @@ def status(work):
 
 
 def _unstage(work, path):
-    if has_head(work):
-        run(["restore", "--staged", "--", path], work, timeout=30)
-    else:
-        run(["rm", "--cached", "-q", "--ignore-unmatch", "--", path], work, timeout=30)
+    """Take one file out of the index. Raises GitError when git refuses, so a
+    private file can never stay staged and be committed."""
+    args = (["restore", "--staged"] if has_head(work)
+            else ["rm", "--cached", "-q", "--ignore-unmatch"])
+    check(run(["--literal-pathspecs", *args, "--", path], work, timeout=30),
+          f"could not unstage {path}")
 
 
-def filter_paths(work, g, names):
-    """The rules of what must never be committed, as one function: private file
-    names, files over max_file_mb, text files that contain a secret-looking string.
-    names = paths relative to work. Returns {path: reason}. Also used (through a
-    hook) to filter snapshots, so both follow the same rules."""
+def _skip_by_name_or_size(work, g, names):
     skip = {}
     never = [re.compile(p, re.IGNORECASE) for p in g["never_commit"]]
     limit = float(g["max_file_mb"]) * 1024 * 1024
@@ -153,24 +139,38 @@ def filter_paths(work, g, names):
                 skip[p] = f"larger than {g['max_file_mb']} MB"
         except OSError:
             pass  # deleted file
-    # Secrets inside the content. The file is read from disk (right after
-    # "git add -A" it equals the staged version). Reading the file instead of
-    # parsing "git diff" output keeps this correct for names with spaces,
-    # quotes or non-ASCII letters.
-    if g["secret_scan"]:
-        allow = [re.compile(p, re.IGNORECASE) for p in g["secret_allow"]]
-        for p in names:
-            if p in skip or any(rx.search(p) for rx in allow):
-                continue
-            try:
-                with open(Path(work) / p, "rb") as f:
-                    raw = f.read(int(limit) + 1)
-            except OSError:
-                continue  # deleted file: nothing new to leak
-            if b"\0" in raw[:8000]:
-                continue  # binary file: not scanned
-            if SECRET_LINE_RE.search(raw.decode("utf-8", errors="replace")):
-                skip[p] = "looks like it contains a secret"
+    return skip
+
+
+def _has_secret(path, limit):
+    """The file is read from disk (right after "git add -A" it equals the staged
+    version). Reading the file instead of parsing "git diff" output keeps this
+    correct for names with spaces, quotes or non-ASCII letters."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(limit + 1)
+    except OSError:
+        return False  # deleted file: nothing new to leak
+    if b"\0" in raw[:8000]:
+        return False  # binary file: not scanned
+    return bool(SECRET_LINE_RE.search(raw.decode("utf-8", errors="replace")))
+
+
+def filter_paths(work, g, names):
+    """The rules of what must never be committed, as one function: private file
+    names, files over max_file_mb, text files that contain a secret-looking string.
+    names = paths relative to work. Returns {path: reason}. Also used (through a
+    hook) to filter snapshots, so both follow the same rules."""
+    skip = _skip_by_name_or_size(work, g, names)
+    if not g["secret_scan"]:
+        return skip
+    allow = [re.compile(p, re.IGNORECASE) for p in g["secret_allow"]]
+    limit = int(float(g["max_file_mb"]) * 1024 * 1024)
+    for p in names:
+        if p in skip or any(rx.search(p) for rx in allow):
+            continue
+        if _has_secret(Path(work) / p, limit):
+            skip[p] = "looks like it contains a secret"
     return skip
 
 
@@ -251,7 +251,7 @@ def ssh_env(work, timeout=15):
     if "GIT_SSH_COMMAND" in os.environ or run(
             ["config", "core.sshCommand"], work, timeout=10).stdout.strip():
         return {}
-    return {"GIT_SSH_COMMAND": f"ssh -o BatchMode=yes -o ConnectTimeout={timeout}"}
+    return batch_ssh_env(timeout)
 
 
 def push(work, remote):

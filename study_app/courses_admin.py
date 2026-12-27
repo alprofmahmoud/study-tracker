@@ -3,9 +3,7 @@
 All or nothing, except that a push failure keeps everything. The steps:
   validate -> append to courses.toml (backup) -> git init/stage/commit -> push.
 """
-import os
 import re
-import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,8 +11,9 @@ from pathlib import Path
 import study_courses as sc
 import study_git as sg
 
-from . import held
-from .push import push_current_branch
+from . import held, state
+from .course_file import TomlEdit
+from .push import push_report
 from .settings import cfg, git_settings
 
 
@@ -24,16 +23,6 @@ class Refusal(Exception):
     def __init__(self, message, changed=False):
         super().__init__(message)
         self.changed = changed
-
-
-def write_text_atomic(path, text):
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    try:
-        shutil.copymode(path, tmp)
-    except OSError:
-        pass
-    os.replace(tmp, path)
 
 
 @dataclass
@@ -47,9 +36,13 @@ class Plan:
 
 # ---------- 1. validation ----------
 
+def is_valid_course_id(cid):
+    """A plain folder name: no separators or glob characters, no leading dot."""
+    return bool(cid) and not cid.startswith(".") and not re.search(r"[/\\*?\[\]]", cid)
+
 def validate(cid):
     c, g = cfg(), git_settings()
-    if not cid or cid.startswith(".") or re.search(r"[/\\*?\[\]]", cid):
+    if not is_valid_course_id(cid):
         raise Refusal(f"'{cid}' is not a valid course id (a folder name: no / \\ * ? [ ], "
                       "not starting with a dot).")
     if not c.path:
@@ -99,31 +92,6 @@ def _check_source_ignored(cid, work, state):
                       "Add '*/source/' to .gitignore first.")
 
 
-# ---------- 2. courses.toml ----------
-
-class TomlEdit:
-    """Append an entry with a backup; `restore()` puts the old file back."""
-
-    def __init__(self, plan):
-        self.path = plan.toml_path
-        self.bak = self.path.with_name(self.path.name + ".bak")
-        self.plan = plan
-
-    def apply(self, entry):
-        shutil.copy2(self.path, self.bak)
-        old = self.plan.old_text
-        write_text_atomic(self.path, old + ("" if old.endswith("\n") else "\n") + entry)
-
-    def restore(self):
-        shutil.copy2(self.bak, self.path)
-
-    def validated(self, cid):
-        """Reload the edited file; problems NEW since the edit (empty list = valid)."""
-        new = sc.load_config(self.path)
-        bad = [e for e in new.errors if e not in cfg().errors]
-        return bad if (cid not in new.courses or bad) else []
-
-
 # ---------- 3. git ----------
 
 def commit_course(plan, g):
@@ -140,66 +108,6 @@ def commit_course(plan, g):
         lines += [f"  not committed: {x['path']} ({x['reason']})" for x in skipped]
         raise Refusal("\n".join(lines), changed=True)
     return sg.commit(work, f"add {cid}\n", paths=[cid]), staged, skipped
-
-
-def push_report(g, sha):
-    result, text = push_current_branch(g)
-    if result == "ok":
-        print(text)
-        url = sg.commit_url(g, g["work_dir"], sha)
-        if url:
-            print(url)
-    elif result == "no_remote":
-        print("Push skipped: no remote is set, so the commit stays local "
-              f"(to set one: git remote add {g['remote']} git@github.com:USER/REPO.git).")
-    elif result == "failed":
-        print(f"Push FAILED: {text}")
-        print("The course stays registered and committed. The commit is pushed at the next "
-              "'study stop'.")
-    elif result == "off":
-        print(f"Push skipped: {text}.")
-
-
-# ---------- held progress ----------
-
-def progress_part(cid, publish=False):
-    """`study progress <id>`: upload a part, or publish the files to the current branch."""
-    g = git_settings()
-    if cid not in cfg().courses:
-        print(f"Unknown course '{cid}' (register it: study add-course {cid} --progress).")
-        return
-    if not g["enabled"] or not sg.is_repo(g["work_dir"]):
-        print("The work folder is not a git repo, or git is disabled.")
-        return
-    work = g["work_dir"]
-    try:
-        if publish and cid not in held.held_ids(work):
-            print(f"{cid} is not held: nothing to publish.")
-            return
-        sha, state = held.upload(g, cid)
-        if publish:
-            _publish(g, cid)
-        elif not sha and state != "ok":
-            print(f"No new progress files for {cid}.")
-    except (held.HeldError, sg.GitError) as e:
-        print(f"REFUSED: {e}")
-
-
-def _publish(g, cid):
-    work, rel = g["work_dir"], held.progress_rel(g, cid)
-    held.release(work, cid)
-    try:
-        staged, skipped = sg.stage_all(work, g, path=rel)
-        if not staged:
-            raise held.HeldError("nothing to publish.")
-        sha = sg.commit(work, f"progress({cid}): publish\n", paths=[rel])
-    except (held.HeldError, sg.GitError):
-        held.hold(work, cid, rel)
-        raise
-    print(f"Published {len(staged)} file(s) of {cid} in commit {sha[:7]}.")
-    for x in skipped:
-        print(f"  not committed: {x['path']} ({x['reason']})")
-    push_report(g, sha)
 
 
 # ---------- the whole operation ----------
@@ -226,7 +134,7 @@ def _add_held(plan, g, edit):
 def _make_folders(cid, g):
     """Create <id>/<progress folder> for a new course. Returns the folders created,
     deepest first, so a refusal can remove them again."""
-    if cid in cfg().courses or not cid or cid.startswith(".") or re.search(r"[/\\*?\[\]]", cid):
+    if cid in cfg().courses or not is_valid_course_id(cid):
         return []   # validate() explains the refusal
     folder = sc.progress_folder(cfg(), g["work_dir"], cid)
     if not folder:
@@ -240,7 +148,13 @@ def _make_folders(cid, g):
     return made
 
 
-def add_course(cid, name=None, track=None, keywords=None, progress=False):
+def add_course(cid, track=None, keywords=None, progress=False,
+               description=None):
+    with state.file_lock("courses.lock"):   # two add-course runs never lose an entry
+        _add_course(cid, track, keywords, progress, description)
+
+
+def _add_course(cid, track, keywords, progress, description):
     g = git_settings()
     if progress and not g["enabled"]:
         print("REFUSED: --progress needs git, and it is disabled.\nNothing was changed.")
@@ -253,15 +167,21 @@ def add_course(cid, name=None, track=None, keywords=None, progress=False):
             path.rmdir()
         print(f"REFUSED: {e}\nNothing was changed.")
         return
-    edit = TomlEdit(plan)
-    edit.apply(sc.render_course_entry(cid, name, track, keywords))
+    edit = TomlEdit(plan.toml_path, plan.old_text)
+    edit.apply(sc.render_course_entry(cid, track, keywords, description))
     bad = edit.validated(cid)
     if bad:
         edit.restore()
         print(f"REFUSED: courses.toml did not validate after the edit, so it was restored ({edit.bak}).")
-        for e in bad:
-            print(f"  - {e}")
+        for problem in bad:
+            print(f"  - {problem}")
         return
+    _register(plan, g, edit, progress)
+
+
+def _register(plan, g, edit, progress):
+    """The entry is in courses.toml: commit it, or restore the file."""
+    cid = plan.cid
     if not g["enabled"]:
         print(f"Course {cid} registered in {plan.toml_path}.")
         print("Git is disabled in courses.toml ([git] enabled = false): no git init, "

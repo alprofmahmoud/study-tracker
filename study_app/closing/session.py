@@ -17,8 +17,11 @@ from ..capture.puzzles import collect_puzzles
 from ..cycles import session_totals
 from ..desktop import kwin_unload, notify
 from ..detection import detect_and_store
+from ..errlog import log_exception
+from ..models import Session
 from ..notion.client import describe_error
-from ..notion.logbook import log_idea, log_session
+from ..notion.ideas import log_idea
+from ..notion.logbook import log_session
 from ..settings import git_settings
 from .git_steps import (CloseContext, commit_session, push_committed_session,
                         push_on_close, write_history)
@@ -41,6 +44,7 @@ def _commit_locally(s, g):
             state.save(s)
         write_history(s)
     except Exception as e:  # keep the session closable whatever happens
+        log_exception("detect / commit")
         print(f"Detection / git step failed: {e}")
 
 
@@ -50,6 +54,7 @@ def _merge_open_cycle(s):
     try:
         close_open_cycle(s)
     except Exception as e:
+        log_exception("merge open cycle")
         print(f"Could not merge the unfinished cycle ({e}); keeping a local copy instead.")
         s.clear()
         s.update(backup)
@@ -132,7 +137,7 @@ def _print_success(s, auto):
     _print_commit_result(s, auto)
 
 
-def close_session(s):
+def close_session(s: Session):
     """Step 1 (caller holds the state lock). Returns the queue file of the session."""
     _merge_open_cycle(s)
     hooks.emit(hooks.SESSION_CLOSING, s=s)
@@ -156,6 +161,7 @@ def _push_session(s):
             hooks.emit(hooks.SESSION_COMMITTED, s=s, g=ctx.git)
             ctx.notebook_ran = True
     except Exception as e:
+        log_exception("push session")
         print(f"Push step failed: {e}")
     push_on_close(s, ctx)  # independent of Notion, also with no finished cycle
     if "detect" in s:
@@ -170,6 +176,7 @@ def _upload(path):
     try:
         _write_to_notion(s)
     except Exception as e:  # not only network errors: the watcher must never die on it
+        log_exception("notion write")
         print(f"Notion write FAILED: {describe_error(e)}")
         rejected = isinstance(e, RuntimeError) or getattr(e, "code", None) == 400
         return ("rejected" if rejected else "retry"), s
@@ -187,6 +194,7 @@ def upload_closed(path, auto):
         try:
             result, s = _upload(path)
         except Exception as e:  # the queue file stays
+            log_exception("upload")
             print(f"Upload failed: {e}")
             result = "retry"
     if result == "done":
@@ -211,10 +219,21 @@ def retry_queued():
         if result == "retry":
             return
         if result == "rejected":
-            failed = settings.QUEUE_DIR.parent / "failed"
+            failed = settings.FAILED_DIR
             failed.mkdir(parents=True, exist_ok=True)
             path.replace(failed / path.name)
             notify("A queued session was moved to failed/.")
+
+
+def requeue_failed():
+    """Move every rejected session back to the queue (caller holds the upload lock).
+    Returns how many were moved."""
+    files = sorted(settings.FAILED_DIR.glob("*.json"))
+    if files:
+        settings.QUEUE_DIR.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        path.replace(settings.QUEUE_DIR / path.name)
+    return len(files)
 
 
 def commit_without_session():

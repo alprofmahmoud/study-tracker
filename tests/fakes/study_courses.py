@@ -78,5 +78,5 @@ def evidence_text(d):
     return f"course={d.get('course')}"
 
 
-def render_course_entry(cid, name, track, keywords):
-    return f'\n[[course]]\nid = "{cid}"\nname = "{name or cid}"\n'
+def render_course_entry(cid, track=None, keywords=None, description=None):
+    return f'\n[[course]]\nid = "{cid}"\n'

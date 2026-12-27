@@ -6,7 +6,7 @@ from datetime import datetime
 from ..closing.session import (close_session, commit_without_session,
                                push_without_session, upload_closed)
 from ..cycles import is_paused, open_pause, remaining_sec
-from ..notion.logbook import print_recap
+from ..notion.recap import print_recap
 from ..progress import print_where
 from ..registry import CliError, command
 from ..settings import POMODORO_MIN, cfg

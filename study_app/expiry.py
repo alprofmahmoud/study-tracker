@@ -8,6 +8,7 @@ from . import settings, state
 from .closing.session import close_session, retry_queued, upload_closed
 from .cycles import open_pause
 from .desktop import notify
+from .errlog import log_exception
 from .settings import cfg
 
 
@@ -70,4 +71,5 @@ def maintenance():
                 if free:
                     retry_queued()
     except Exception as e:
+        log_exception("maintenance")
         print(f"Session check failed: {e}")

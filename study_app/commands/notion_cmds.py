@@ -2,7 +2,7 @@
 import urllib.error
 
 from ..notion.client import describe_error
-from ..notion.logbook import OPTIONAL_SCHEMA, REQUIRED_COLUMNS, add_missing_columns, db_columns
+from ..notion.columns import OPTIONAL_SCHEMA, REQUIRED_COLUMNS, add_missing_columns, db_columns
 from ..registry import command
 
 

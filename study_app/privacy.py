@@ -36,6 +36,10 @@ COMMAND_SECRET_RE = re.compile(
     r"|(?<![\w-])(?:zip|unzip)\b.*\s-P\s*\S|(?<![\w-])7z[a]?\b.*\s-p\S"
     r"|\s/p:\S"
     r"|\|\s*sudo\s+-S"
+    r"|(?<![\w-])redis-cli\b.*\s-a\s*\S"
+    r"|(?<![\w-])(?:echo|printf)\b.*\|\s*su(?![\w-])"
+    r"|(?i:cookie:\s*\S)"
+    r"|(?<![\w-])openssl\b.*\s-k\s+\S"
     r"|(?<![\w/.:])[\w.\-]+/[\w.\-$]+:[^\s/@]+@[\w.\-]+"   # impacket DOMAIN/user:pass@host
 )
 

@@ -19,20 +19,21 @@ def note_from_title(title):
     return m.group(1).strip() if m else None
 
 
+# (tool, rule on the lower-cased class and the title); the first match wins.
+# A new tool is one new line here.
+TOOL_RULES = (
+    ("Obsidian", lambda c, t: "obsidian" in c),
+    ("Terminal", lambda c, t: "konsole" in c or "kitty" in c),
+    ("Browser", lambda c, t: c.startswith("brave-browser")),
+    ("Claude", lambda c, t: c.startswith("brave-") and t.strip() == "Claude"),
+    ("Browser", lambda c, t: c.startswith("brave")),
+)
+
+
 def tool_of(cls, title):
     """Window class (and the title for the Claude PWA) -> tool bucket."""
     c = cls.lower()
-    if "obsidian" in c:
-        return "Obsidian"
-    if "konsole" in c or "kitty" in c:
-        return "Terminal"
-    if c.startswith("brave-browser"):
-        return "Browser"
-    if c.startswith("brave-") and title.strip() == "Claude":
-        return "Claude"
-    if c.startswith("brave"):
-        return "Browser"
-    return "Other"
+    return next((tool for tool, rule in TOOL_RULES if rule(c, title)), "Other")
 
 
 def _journal(start_ts, end_ts):

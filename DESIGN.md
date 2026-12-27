@@ -7,9 +7,13 @@ Companion to the original spec (what the tool does). This file explains **how th
 ```
 ~/study-tracker/
 ├── study                  entry point (15 lines): sets sys.path, calls study_app.main
-├── study_courses.py       (existing, untouched) config, matching, scoring, progress files
-├── study_git.py           (existing, untouched) git operations
-├── study_snap.py          (existing, untouched, optional) snapshots
+├── study_courses.py       facade over the three modules below
+├── study_config.py        courses.toml, matching, text helpers
+├── study_decide.py        which course / unit / topic
+├── study_progress_files.py  *-progress.md parsing
+├── study_git.py           git operations
+├── study_gitproc.py       how git is started (shared with study_snap)
+├── study_snap.py          (optional) snapshots
 ├── courses.toml           all course data and settings
 ├── completions/           generated shell scripts (bash, zsh, fish)
 ├── tests/                 pytest suite + test doubles of the three modules above
@@ -28,8 +32,12 @@ Companion to the original spec (what the tool does). This file explains **how th
     ├── progress.py        *-process.md progress (study where)
     ├── watcher.py         the background process: study -> break -> study ...
     ├── closing/           stop pipeline: open_cycle, git_steps, session (finish_session)
-    ├── notion/            schema, client, blocks, report (page body), logbook (rows, recap)
-    ├── courses_admin.py   add-course logic (validate, toml edit, commit, push)
+    ├── notion/            schema, client, blocks, report, logbook, recap, ideas, columns
+    ├── courses_admin.py   add-course logic (validate, commit, push)
+    ├── course_file.py     edits courses.toml (backup in the state folder)
+    ├── course_progress.py `study progress`
+    ├── models.py          TypedDicts of session.json
+    ├── errlog.py          tracebacks of swallowed errors (errors.log)
     ├── completion.py      shell completion engine + providers + shell scripts
     ├── commands/          one module per family of commands
     └── features/          optional plug-ins (snapshots)
@@ -126,3 +134,8 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
   holding the state lock.
 - `add-course` now also refuses ids containing a backslash.
 - Original spec sections 5 to 10 still describe the behaviour.
+
+## 7. State folder (`~/.local/state/study-tracker`, mode 700)
+- `backups/`: a timestamped copy of courses.toml before every add-course.
+- `failed/`: sessions Notion rejected; fix the cause, then `study retry-failed`.
+- `errors.log`: tracebacks of errors that were reported in one line.

@@ -7,12 +7,14 @@ Study time never includes a pause. Wall-clock times (start, end, break_*) stay r
 import time
 from datetime import datetime
 
+from .models import Cycle, Pause
+
 
 class PauseError(Exception):
     """A pause/resume request that does not make sense right now."""
 
 
-def new_cycle(n, start, minutes):
+def new_cycle(n: int, start: float, minutes: float) -> Cycle:
     return {"n": n, "start": start, "duration_min": minutes}
 
 
@@ -27,7 +29,7 @@ def paused_within(c, upto):
     return total
 
 
-def open_pause(c):
+def open_pause(c: Cycle) -> Pause | None:
     return next((p for p in c.get("pauses") or [] if p.get("to") is None), None)
 
 
@@ -35,7 +37,7 @@ def is_paused(c):
     return open_pause(c) is not None
 
 
-def pause(c, now, reason=""):
+def pause(c: Cycle, now: float, reason: str = "") -> None:
     if "end" in c:
         raise PauseError("the study part is over (break in progress): "
                          "unlock the screen to start the next cycle, then pause it")
@@ -116,7 +118,7 @@ def extra_sec(c):
     return c.get("extra_study_sec", 0)
 
 
-def study_seconds(c):
+def study_seconds(c: Cycle) -> float:
     return c["end"] - c["start"] - paused_within(c, c["end"]) + extra_sec(c)
 
 
@@ -140,7 +142,7 @@ def minutes(seconds, digits=1):
 
 # ---------- session totals ----------
 
-def session_totals(cycles):
+def session_totals(cycles: list[Cycle]) -> dict:
     """Totals over the finished cycles. Commands, windows and puzzles are summed only
     over the cycles where they were captured; {} means "not captured"."""
     study = brk = paused = 0.0

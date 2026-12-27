@@ -1,7 +1,8 @@
 """Commands about the course list: add-course, progress, where."""
 import study_courses as sc
 
-from ..courses_admin import add_course, progress_part
+from ..course_progress import progress_part
+from ..courses_admin import add_course
 from ..progress import print_where
 from ..registry import command
 from ..settings import cfg, git_settings
@@ -10,7 +11,8 @@ from ..settings import cfg, git_settings
 def _configure_add(p):
     p.add_argument("id", help="the course id = the folder name in the work folder"
                    ).completer = "unregistered_folders"
-    p.add_argument("--name", help="display name (default: the id)")
+    p.add_argument("--description",
+                   help="what the course is about (shown in shell completion)")
     p.add_argument("--track", help="Notion Track value (default: the id)")
     p.add_argument("--keyword", action="append",
                    help="keyword regex, may be repeated (default: the escaped id)")
@@ -21,7 +23,8 @@ def _configure_add(p):
 @command("add-course", help="register an existing course folder and commit it",
          configure=_configure_add, group="courses")
 def cmd_add_course(args):
-    add_course(args.id.strip(), args.name, args.track, args.keyword, args.progress)
+    add_course(args.id.strip(), args.track, args.keyword, args.progress,
+               description=args.description)
 
 
 def _configure_progress(p):

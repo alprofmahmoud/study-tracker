@@ -9,6 +9,7 @@ import study_git as sg
 from .. import held, hooks, settings, state
 from ..cycles import session_totals
 from ..desktop import notify
+from ..errlog import log_exception
 from ..push import push_current_branch
 from ..settings import cfg, git_settings
 
@@ -125,6 +126,7 @@ def push_on_close(s, ctx):
             _remember_push_result(s, result, text)
         hooks.emit(hooks.CLOSE_PUSH, s=s, g=ctx.git, state=result, ctx=ctx)
     except Exception as e:
+        log_exception("push on close")
         print(f"Push step failed: {e}")
 
 

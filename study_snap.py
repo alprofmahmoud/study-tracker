@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """study_snap: working-folder snapshots kept as hidden git refs.
 
-Standalone: imports nothing from the other study files, and `study` works the
+Optional: it only shares study_gitproc (how git is started), and `study` works the
 same if this file is missing. A snapshot is a git commit of the whole working
 folder, stored ONLY under refs/study/<session>/NNN. It never touches the branch,
 the real index, HEAD or the normal history, and it never shows in branches /
@@ -24,10 +24,11 @@ adds s["snaps"] (list) and s["snaps_pushed"] (count). The caller loads/saves it.
 from __future__ import annotations
 
 import os
-import subprocess
 import time
 import tomllib
 from pathlib import Path
+
+from study_gitproc import GitProcessError, batch_ssh_env, run_git
 
 DEFAULTS = {"enabled": True, "auto": True, "push": True, "filter": True}
 REF_ROOT = "refs/study"
@@ -73,21 +74,10 @@ def settings():
 # ---------- git ----------
 
 def _git(work, args, env=None, input=None, timeout=60, strip=True):
-    full = os.environ.copy()
-    full["GIT_TERMINAL_PROMPT"] = "0"
-    if env:
-        full.update(env)
     try:
-        r = subprocess.run(
-            ["git", "-c", "core.quotepath=false", *args], cwd=str(work), input=input,
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env=full)
-    except FileNotFoundError:
-        raise SnapError("git is not installed")
-    except subprocess.TimeoutExpired:
-        raise SnapError(f"git {args[0]} timed out after {timeout}s")
-    except OSError as e:
-        raise SnapError(str(e))
+        r = run_git(args, work, timeout=timeout, input=input, env=env)
+    except GitProcessError as e:
+        raise SnapError(str(e)) from e
     if r.returncode != 0:
         why = (r.stderr.strip() or r.stdout.strip() or str(r.returncode))[-300:]
         raise SnapError(f"git {args[0]}: {why}")
@@ -110,7 +100,7 @@ def _ssh_env(work):
             return {}
     except SnapError:
         pass  # not set
-    return {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15"}
+    return batch_ssh_env()
 
 
 def session_id(s):

@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 import study_git as sg
-from study_app import courses_admin, held
+from study_app import course_progress, courses_admin, held
 
 
 def git(cwd, *args):
@@ -25,6 +25,7 @@ def repo(tmp_path, monkeypatch):
     g = sg.settings({})
     g.update(work_dir=work, enabled=True, push=True, remote="origin")
     monkeypatch.setattr(courses_admin, "git_settings", lambda: g)
+    monkeypatch.setattr(course_progress, "git_settings", lambda: g)
     cid = "L0-CS50x"                       # already in courses.test.toml
     rel = held.progress_rel(g, cid)
     (work / rel).mkdir(parents=True)
@@ -34,7 +35,7 @@ def repo(tmp_path, monkeypatch):
 def test_parts_go_to_the_course_branch_only(repo):
     work, remote, g, cid, rel = repo
     (work / rel / "lec1-progress.md").write_text("- [ ] a\n")
-    courses_admin.progress_part(cid)
+    course_progress.progress_part(cid)
     (work / rel / "lec2-progress.md").write_text("- [ ] b\n")
     held.upload_all(g)
 
@@ -57,8 +58,8 @@ def test_no_change_means_no_commit(repo):
 def test_publish_moves_the_files_to_main(repo):
     work, remote, g, cid, rel = repo
     (work / rel / "lec1-progress.md").write_text("- [ ] a\n")
-    courses_admin.progress_part(cid)
-    courses_admin.progress_part(cid, publish=True)
+    course_progress.progress_part(cid)
+    course_progress.progress_part(cid, publish=True)
     assert git(work, "ls-files") == f"{rel}/lec1-progress.md"
     assert held.held_ids(work) == []
     assert git(remote, "rev-parse", "main") == git(work, "rev-parse", "main")

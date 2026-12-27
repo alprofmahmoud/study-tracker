@@ -10,7 +10,7 @@ import study_git as sg
 
 from .. import settings
 from ..notion.client import describe_error
-from ..notion.logbook import OPTIONAL_SCHEMA, REQUIRED_COLUMNS, db_columns
+from ..notion.columns import OPTIONAL_SCHEMA, REQUIRED_COLUMNS, db_columns
 from ..registry import command
 from ..settings import cfg, git_settings
 

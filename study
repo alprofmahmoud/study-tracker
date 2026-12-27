@@ -10,7 +10,8 @@ HERE = Path(__file__).resolve().parent
 # live next to this script.
 sys.path.insert(0, str(HERE))
 
-REQUIRED_MODULES = ("study_courses", "study_git")   # study_snap.py is optional
+REQUIRED_MODULES = ("study_config", "study_courses", "study_decide", "study_git",
+                    "study_gitproc", "study_progress_files")   # study_snap.py is optional
 
 
 def check_required_files():

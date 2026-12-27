@@ -8,6 +8,7 @@ import sys
 from collections import defaultdict
 
 from .desktop import notify
+from .errlog import log_exception
 
 # Event names (the contract between the core and its features).
 STUDY_PART_ENDED = "study_part_ended"        # (start)            watcher, after the screen lock
@@ -35,6 +36,7 @@ def emit(event, **kwargs):
         try:
             result = handler(**kwargs)
         except Exception as e:  # a feature must never break the core
+            log_exception(f"hook {event}")
             print(f"[{event}] {handler.__module__}: {e}", file=sys.stderr)
             notify(f"{handler.__module__.rsplit('.', 1)[-1]} failed: {str(e)[:100]}")
             continue

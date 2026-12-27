@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 """Regression tests for the problems found in the code review."""
 import subprocess
 import time
@@ -93,5 +94,5 @@ def test_row_is_found_after_a_lost_answer(monkeypatch):
     props = {"Session": {"title": [{"text": {"content": "T"}}]},
              "Started": {"date": {"start": "2026-12-26T22:00:00+02:00"}}}
     row = {"id": "p1", "properties": {"Session": {"title": [{"plain_text": "T"}]}}}
-    monkeypatch.setattr(logbook, "request", lambda *a, **k: {"results": [row]})
-    assert logbook._find_row(props) == "p1"
+    fake = SimpleNamespace(request=lambda *a, **k: {"results": [row]})
+    assert logbook._find_row(props, fake) == "p1"

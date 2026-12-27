@@ -2,6 +2,7 @@
 import json
 import urllib.error
 import urllib.request
+from typing import Protocol
 
 from ..settings import TOKEN_FILE
 
@@ -39,6 +40,30 @@ def create_page(db_id, properties, children=None):
     if children:
         payload["children"] = children
     return request("POST", "pages", payload, timeout=15)["id"]
+
+
+class NotionApi(Protocol):
+    """What the rest of the package needs from Notion. This module satisfies it;
+    tests can pass any object with the same functions."""
+
+    def request(self, method: str, path: str, payload: dict | None = None,
+                timeout: int = 5) -> dict: ...
+
+    def create_page(self, db_id: str, properties: dict, children: list | None = None) -> str: ...
+
+
+def list_children(block_id, send=None):
+    """All children of a page or block (follows Notion pagination)."""
+    send = send or request
+    out, cursor = [], None
+    for _ in range(20):
+        path = f"blocks/{block_id}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
+        kids = send("GET", path)
+        out += kids.get("results", [])
+        if not kids.get("has_more"):
+            break
+        cursor = kids.get("next_cursor")
+    return out
 
 
 def plain(rich_text):

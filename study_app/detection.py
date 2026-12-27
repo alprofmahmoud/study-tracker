@@ -7,23 +7,11 @@ from .progress import progress_for
 from .settings import cfg, git_settings
 
 
-def classify_note(name):
-    """Obsidian note name -> (track, topic, unit)."""
-    name = name.strip()
-    m = sc.NOTE_RE.match(name)
-    if m:
-        track = "CMU 15-122" if m.group(1) == "L1-15-122" else m.group(1)
-        return track, m.group(3), m.group(2)
-    if sc.CYBER_RE.match(name):
-        return "Cybersecurity", name, None
-    return "Other", name, None
-
-
 def forced_hit(s):
     """What the user forced: `study start <course>` pins the course, `study note ...`
     adds free text (unit, topic, or a whole note name). Both win over the detection.
     The text goes through the same rules as a window title; an unknown text keeps the
-    old behaviour (classify_note). None when nothing was forced."""
+    old behaviour (track "Other"). None when nothing was forced."""
     course, note = s.get("course"), s.get("note")
     if course:
         text = f"{course} {note or ''}".strip()
@@ -36,8 +24,7 @@ def forced_hit(s):
     hit = cfg().detect_title("manual", note, note=note)
     if hit:
         return hit
-    track, topic, unit = classify_note(note)
-    return {"course": None, "track": track, "topic": topic, "unit": unit}
+    return {"course": None, "track": "Other", "topic": note.strip(), "unit": None}
 
 
 def file_hits(changed):
