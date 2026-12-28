@@ -24,15 +24,19 @@ A command-line Pomodoro tracker for self-study on Linux. It times your study cyc
 | `notify-send`, `paplay` | notifications and sounds |
 | `playerctl` (optional) | tracking playing media |
 
+Tested on Debian 13 (Trixie) with KDE Plasma 6.3.
+
 ## Installation
 
 ```bash
-git clone https://github.com/<user>/<repo>.git ~/study-tracker
+git clone https://github.com/alprofmahmoud/study-tracker.git ~/study-tracker
 mkdir -p ~/.local/bin ~/.config/study-tracker
 ln -s ~/study-tracker/study ~/.local/bin/study
 ```
 
 The bundled systemd service expects the project in `~/study-tracker`.
+
+Make sure `~/.local/bin` is in your `PATH`, otherwise the `study` command will not be found.
 
 ### 1. Work folder
 
@@ -43,6 +47,8 @@ mkdir -p ~/Documents/CyberWork && cd ~/Documents/CyberWork
 git init
 git remote add origin git@github.com:<user>/<work-repo>.git
 ```
+
+Keep this repository private: with `push = true`, your work is uploaded automatically.
 
 ### 2. Configuration
 
@@ -60,6 +66,8 @@ push = true
 ```
 
 ### 3. Notion
+
+Notion is currently required for session logs. Without a token, uploads fail and sessions stay queued.
 
 1. Create a Notion integration and save its token:
 
@@ -81,6 +89,14 @@ push = true
    ```bash
    study setup-notion
    ```
+
+### Lichess (optional)
+
+Used to track puzzles solved during breaks. Save your token in:
+
+```
+~/.config/study-tracker/lichess_token
+```
 
 ### 4. Login service and completion
 
@@ -106,6 +122,30 @@ study start L1-C1-15-122
 study status
 study park "read about pointers later"
 study stop
+```
+
+Example output of `study start`:
+
+```
+Session started: cycles of 25 min.
+Tracking course: L0-CS50x
+Last time (2026-12-25 19:25) stopped at: 00:03:32 · gst
+  23:33:26 · vi week1/if.c
+  23:58:26 · vi week1/if.c
+  00:03:32 · gst
+Progress:
+L0-CS50x  12/82
+  last done: [x] CS50x-Vid12-Week1-06-if  (L0-CS50x-progress.md)
+  continue : [ ] CS50x-Vid13-Week1-07-loops  (L0-CS50x-progress.md)
+```
+
+Example output of `study status`:
+
+```
+Course: L0-CS50x
+Cycle 1 - time left: 22m 17s
+Finished cycles: 0
+Parked ideas: 0
 ```
 
 ## Commands
