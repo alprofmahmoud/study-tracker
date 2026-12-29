@@ -49,7 +49,7 @@ def commit_session(s, g):
         return {"status": "disabled"}
     work = g["work_dir"]
     if not sg.is_repo(work):
-        return {"status": "skipped", "error": f"{work} is not a git repo (run study-init.sh)"}
+        return {"status": "skipped", "error": f"{work} is not a git repo (run: git -C {work} init)"}
     try:
         staged, skipped = sg.stage_all(work, g)
         if not staged:
@@ -156,7 +156,7 @@ def write_history(s):
                "git": {k: g.get(k) for k in HISTORY_GIT_KEYS if k in g}}
         (settings.HISTORY_DIR / f"{int(s['start'])}.json").write_text(
             json.dumps(rec, indent=2, ensure_ascii=False))
-        for old in sorted(settings.HISTORY_DIR.glob("*.json"))[:-settings.MAX_HISTORY]:
+        for old in sorted(settings.HISTORY_DIR.glob("*.json"))[:-int(settings.opt("max_history"))]:
             old.unlink(missing_ok=True)
     except OSError:
         pass

@@ -11,8 +11,9 @@ import study_git as sg
 from .. import settings
 from ..notion.client import describe_error
 from ..notion.columns import OPTIONAL_SCHEMA, REQUIRED_COLUMNS, db_columns
+from ..notion.schema import NotionConfigError, parking_db
 from ..registry import command
-from ..settings import cfg, git_settings
+from ..settings import cfg, git_settings, notion_opt, opt, user_path
 
 CHECKS = []
 
@@ -52,6 +53,10 @@ def check_git(r):
         return r.line("FAIL", f"{work} is not the top of a git repo (run: git -C {work} init)")
     r.line("OK", f"git repo: {work}")
     try:
+        sg.compile_rules(g)
+        blocked = sg.unfinished_operation(work)
+        if blocked:
+            r.line("WARN", f"sessions are not committed: {blocked}")
         _check_identity(r, work)
         _check_remote(r, g, work)
         _check_gitignore(r, work)
@@ -72,7 +77,7 @@ def _check_remote(r, g, work):
         return r.line("FAIL", f"no remote '{g['remote']}': git remote add {g['remote']} "
                               "git@github.com:USER/REPO.git")
     web = sg.repo_web_url(g, url)
-    r.line("OK" if web else "WARN", f"remote {url} -> "
+    r.line("OK" if web else "WARN", f"remote {sg.mask_url(url)} -> "
            + (web or "no GitHub link (set repo_url or [git.host_alias])"))
     try:
         sg.ls_remote(work, g["remote"])
@@ -156,15 +161,24 @@ def check_tools(r):
 @check
 def check_files(r):
     r.line("OK" if settings.KWIN_SCRIPT.exists() else "FAIL", f"KWin collector script: {settings.KWIN_SCRIPT}")
-    r.line("OK" if settings.TOKEN_FILE.exists() else "FAIL", f"Notion token: {settings.TOKEN_FILE}")
-    r.line("OK" if settings.LICHESS_TOKEN_FILE.exists() else "WARN",
-           f"Lichess token: {settings.LICHESS_TOKEN_FILE}")
+    if notion_opt("enabled"):
+        token = user_path(notion_opt("token_file"))
+        r.line("OK" if token.exists() else "FAIL", f"Notion token: {token}")
+    lichess = user_path(opt("lichess_token_file"))
+    r.line("OK" if lichess.exists() else "INFO", f"Lichess token (optional): {lichess}")
+    sound = user_path(opt("sound_file"))
+    r.line("OK" if sound.is_file() else "WARN", f"sound file: {sound}")
 
 
 @check
 def check_notion_columns(r):
+    if not notion_opt("enabled"):
+        return r.line("INFO", "Notion is off: sessions and ideas are saved locally only")
     try:
+        parking_db()
         have = db_columns()
+    except NotionConfigError as e:
+        return r.line("FAIL", str(e))
     except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
         return r.line("WARN", f"Notion not checked: {describe_error(e)}")
     miss = [k for k in REQUIRED_COLUMNS if k not in have]

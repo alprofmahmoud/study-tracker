@@ -9,8 +9,9 @@ from ..models import Session
 from . import client
 from .client import NotionApi, describe_error, list_children, plain
 from .report import body_blocks, page_title, stopped_at
-from .schema import (LOGBOOK_DB_ID, MAX_BODY_BLOCKS, P_COMMIT, P_COMMIT_MSG, P_COURSE,
-                     P_DURATION, P_SESSION, P_STARTED, P_STOPPED_AT, P_TOPIC, P_UNIT)
+from .schema import (MAX_BODY_BLOCKS, P_COMMIT, P_COMMIT_MSG, P_COURSE,
+                     P_DURATION, P_SESSION, P_STARTED, P_STOPPED_AT, P_TOPIC, P_UNIT,
+                     logbook_db)
 
 
 def _text(value):
@@ -50,7 +51,7 @@ def create_logbook_page(props, optional, children, api):
     optional, dropped = dict(optional), []
     while True:
         try:
-            page_id = api.create_page(LOGBOOK_DB_ID, {**props, **optional}, children)
+            page_id = api.create_page(logbook_db(), {**props, **optional}, children)
             break
         except urllib.error.HTTPError as e:
             if e.code != 400 or not optional:
@@ -98,7 +99,7 @@ def _find_row(props, api: NotionApi = client):
     window = [{"property": P_STARTED, "date": {op: (started + delta).isoformat()}}
               for op, delta in (("on_or_after", -timedelta(minutes=1)),
                                 ("on_or_before", timedelta(minutes=1)))]
-    res = api.request("POST", f"databases/{LOGBOOK_DB_ID}/query", {"filter": {"and": window}})
+    res = api.request("POST", f"databases/{logbook_db()}/query", {"filter": {"and": window}})
     for row in res.get("results", []):
         if plain(row["properties"][P_SESSION]["title"]) == title:
             return row["id"]

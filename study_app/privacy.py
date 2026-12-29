@@ -26,6 +26,13 @@ SENSITIVE_RE = re.compile(
 # "-p" or "user%x" in a window title means nothing.
 COMMAND_SECRET_RE = re.compile(
     r"(?<![\w-])(?:sshpass|htpasswd)(?![\w-])"
+    r"|(?i:https?://[^/\s'\"]+@)"                       # token or user inside a web URL
+    r"|(?<![\w-])ssh-keygen\b.*\s-[NP](?:\s|\S)"         # passphrase
+    r"|(?<![\w-])net(?:\.exe)?\s+(?:user|use)\s+\S+\s+(?!/)\S"
+    r"|(?<![\w-])kerbrute\S*\b.*\b(?:passwordspray|bruteuser|bruteforce)\b"
+    # an HTTP header whose name looks like a credential: -H 'X-Api-Token: ...'
+    r"|(?<![\w-])(?:-H|--header)(?:\s+|=)?['\"]?"
+    r"(?i:[\w-]*(?:auth|token|key|secret|session|cookie|pass)[\w-]*)\s*:"
     r"|(?i:pass(?:word|wd)?=)|(?<![A-Za-z])(?:\w+_)?(?:PWD|PASS)="
     r"|(?<![\w-])(?:mysql|mariadb|mysqldump)\b.*\s-p\S"
     r"|(?<![\w-])(?:evil-winrm|crackmapexec|cme|nxc|netexec|hydra|medusa|"
@@ -53,7 +60,7 @@ def safe_text(text):
     return "(hidden: looks sensitive)" if is_sensitive(text) else text
 
 
-def display_command(cmd):
+def display_command(cmd, max_chars=MAX_CMD_CHARS):
     """Text allowed to go to Notion, or None if the command looks sensitive."""
     if is_sensitive(cmd) or COMMAND_SECRET_RE.search(cmd):
         return None  # counted, but never sent anywhere
@@ -61,8 +68,8 @@ def display_command(cmd):
     if not text:
         return None
     first_line = text.splitlines()[0]
-    if "\n" in text or len(first_line) > MAX_CMD_CHARS:
-        return first_line[:MAX_CMD_CHARS] + "…"
+    if "\n" in text or len(first_line) > max_chars:
+        return first_line[:max_chars] + "…"
     return first_line
 
 

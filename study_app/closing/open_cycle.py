@@ -16,7 +16,7 @@ from ..capture import capture_cycle, capture_segments
 from ..capture.media import last_media, media_hits, read_saved_media
 from ..cycles import active_segments, close_open_pause, minutes, study_elapsed
 from ..merge import merge_cmds, merge_media_hits, merge_media_unmatched, merge_wins
-from ..settings import cfg
+from ..settings import cfg, opt
 
 
 def archive_cycle(s, c, reason):
@@ -45,7 +45,7 @@ def close_open_cycle(s):
     close_open_pause(c, now)
     # Capped at the planned length (and 50 min), so a watcher that died hours ago
     # does not inflate the time.
-    elapsed = min(study_elapsed(c, now), c["duration_min"] * 60, settings.PARTIAL_CAP_SEC)
+    elapsed = min(study_elapsed(c, now), c["duration_min"] * 60, opt("partial_cap_sec"))
     min_part = float(cfg().settings["min_partial_seconds"])
     if not s["cycles"] and elapsed <= min_part:
         return _discard_short_part(s, c, elapsed, min_part)

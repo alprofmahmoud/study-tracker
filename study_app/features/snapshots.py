@@ -34,8 +34,9 @@ def _ready(g):
 def _take(s, g, kind, message=""):
     """The caller holds the state lock. Returns the record, or None (nothing changed)."""
     c = s.get("cycle")
+    # no link for a snapshot that stays on this machine
     rec = ss.add(s, g["work_dir"], message, c["n"] if c else len(s["cycles"]), kind,
-                 _repo_web_url(g))
+                 _repo_web_url(g) if ss.settings()["push"] else None)
     if rec:
         save(s)
     return rec
@@ -85,8 +86,8 @@ def on_session_committed(s, g):
     """With the session push: fill in the snapshot links and push refs/study/*."""
     if not s.get("snaps"):
         return
-    ss.fill_urls(s, _repo_web_url(g))
     if g["push"] and ss.settings()["push"]:
+        ss.fill_urls(s, _repo_web_url(g))
         err = ss.push(s, g["work_dir"], g["remote"])
         if err:
             notify("Snapshots NOT pushed: " + err[:120])
@@ -144,12 +145,17 @@ def cmd_snap(args):
             return
         if args.push:
             err = ss.push(s, g["work_dir"], g["remote"])
+            if not err:
+                ss.fill_urls(s, _repo_web_url(g))
             save(s)
             print("Pushed." if not err else f"Push failed: {err}")
     print(f"Snapshot #{rec['seq']:03d} (cycle {rec['cycle']})  {rec['sha'][:7]}")
-    print(rec.get("url") or "No GitHub link (no remote configured).")
+    if rec.get("url"):
+        print(rec["url"])
     if not args.push:
-        print("Saved locally. It is pushed when the session closes; the link opens after that.")
+        print("Saved locally. It is pushed when the session closes."
+              if ss.settings()["push"] else
+              "Saved locally only ([snap] push = false). To upload it: study snap --push")
 
 
 def _configure_snaps(p):
@@ -169,6 +175,8 @@ def cmd_snaps(args):
         return
     if not rows:
         print("No snapshots yet.")
+    elif base and not ss.settings()["push"]:
+        print("[snap] push = false: a link works only if that snapshot was pushed.")
     for r in rows:
         print(f"{r['date']}  {r['sha'][:7]}  {r['message']}")
         if base:

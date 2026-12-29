@@ -1,0 +1,110 @@
+# courses.toml - every setting of the study tracker.
+# Copy it, then fill in your values:
+#   cp courses.example.toml ~/.config/study-tracker/courses.toml
+# Check a change with:
+#   study doctor                          (validates the whole setup)
+#   study match "some window title"       (shows which course/unit it gives)
+#   study match --path ~/Documents/CyberWork/<course-id>/code/x.c
+#
+# The values below are the defaults (except the Notion IDs, which you must set).
+# Patterns are regex. Use '...' (single quotes) so backslashes need no escaping.
+
+[notion]
+enabled = true             # false: sessions and ideas are only saved on this machine
+token_file = "~/.config/study-tracker/notion_token"
+logbook_db_id = ""         # REQUIRED when enabled: the ID in the database URL
+parking_db_id = ""         # REQUIRED when enabled
+
+[notion.columns]           # change a name here if you renamed the column in Notion
+session = "Session"
+started = "Started"
+stopped_at = "Stopped At"
+duration = "Duration (h)"
+course = "Course"
+unit = "Unit"
+topic = "Topic"
+commit_message = "Commit Message"
+commit = "Commit"
+idea = "Idea"              # Parking database from here on
+status = "Status"
+captured = "Captured"
+idea_session = "Session"
+
+[settings]
+# timer
+pomodoro_min = 25          # study part of one cycle (`study start --minutes` overrides)
+warn_before_sec = 30       # warning before the study part ends
+break_beep_sec = 300       # beep this often during the break
+beep_until_sec = 1800      # no more beeps after this
+auto_close_hours = 4       # a longer pause / break closes and uploads the session
+min_partial_seconds = 900  # `study stop` in the first cycle: counts only if longer
+partial_cap_sec = 3000     # an unfinished study part never counts for more
+pause_remind_sec = 1800    # reminder while paused
+resume_window_sec = 86400  # `resume` restarts an auto-closed course only this long
+work_poll_sec = 5
+break_poll_sec = 2
+# privacy
+send_commands = true       # false: commands are counted, their text is never uploaded
+private_patterns = []      # e.g. ['^vault ', 'mytool .*--code']: never uploaded
+max_command_chars = 80
+# course detection
+media = true               # read what is playing (needs playerctl)
+media_weight = 1.0
+command_weight_sec = 15    # one command in a course folder = 15 s of evidence
+file_weight_sec = 30       # one changed file = 30 s
+min_unit_sec = 60
+max_resources = 8
+min_media_sec = 10
+# your desktop
+obsidian_vault = "ObsidianVault"
+terminal_classes = ["konsole", "kitty"]  # part of the window class
+browser_classes = ["brave"]              # start of the window class
+browser_apps = ["Claude"]                # web apps counted under their own title
+legacy_note_course = "Cybersecurity"     # notes named "12 Title" go here; "" = off
+kwin_managed = true        # false if something else keeps the KWin script loaded
+sound_file = "~/.local/share/study-tracker/sounds/alarm_digital_fast.mp3"
+# other
+lichess_token_file = "~/.config/study-tracker/lichess_token"
+lichess_max_puzzles = 50
+max_history = 100
+# progress_dir = "{course_id}-progress"
+# note_regex = '...'       # Obsidian note name; 3 groups: course, unit, topic
+# unit_regex = '...'       # groups "kind" and "num"
+# title_strip = ['...']    # text removed from window titles before matching
+
+[git]
+enabled = true
+work_dir = "~/Documents/CyberWork"   # ONE repo for all courses
+remote = "origin"
+push = true                # push session commits
+repo_url = ""              # empty = taken from the remote
+max_file_mb = 5
+max_subject = 100
+secret_scan = true
+secret_allow = []          # paths (regex) the content scan skips
+subject_sep = " · "
+subject = ["{course_id}", "{unit}", "{topic}", "{files_short}"]
+body = [
+  "Files ({files_count}): {files}",
+  "Lines: +{insertions} -{deletions}",
+  "Session: {session_hours} h, {cycles} cycles",
+  "Resources: {resources}",
+  "Also touched: {courses_touched}",
+]
+# never_commit = [...]     # replaces the built-in list (.env, keys, *.pem, ...)
+
+[git.vars]
+
+[git.host_alias]
+# "github-personal" = "github.com"
+
+[snap]
+enabled = true
+auto = true                # a local snapshot at the end of every study part
+push = false               # true: upload snapshots (unfinished work) to the remote
+filter = true              # leave out private / huge / secret-looking files
+
+# Courses are added with `study add-course <id>`, or by hand:
+# [[course]]
+# id = 'L1-15-122'                 # = the folder name in the work folder
+# keywords = ['15[-\s]?122']

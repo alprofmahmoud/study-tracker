@@ -5,10 +5,12 @@ course, commit, and move the session to queue/. A new session can start right af
 
 upload_closed (no state lock, upload lock only): push, snapshots, Lichess, Notion. The
 queue file is removed only when Notion has everything, so an interrupted upload is
-retried at login and by any `study` command.
+retried at login, by `study check` and by `study stop`.
 """
 import copy
 import json
+import urllib.error
+from datetime import datetime
 
 import study_courses as sc
 
@@ -22,7 +24,7 @@ from ..models import Session
 from ..notion.client import describe_error
 from ..notion.ideas import log_idea
 from ..notion.logbook import log_session
-from ..settings import git_settings
+from ..settings import git_settings, notion_opt
 from .git_steps import (CloseContext, commit_session, push_committed_session,
                         push_on_close, write_history)
 from .open_cycle import archive_cycle, close_open_cycle
@@ -93,11 +95,25 @@ def _report_capture_gaps(cycles):
               "(is the KWin collector loaded?). They are saved without window data.")
 
 
+def _save_locally(s):
+    """Notion is off: keep the whole session and append the parked ideas to a file."""
+    settings.SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    state.write_json_atomic(settings.SESSIONS_DIR / f"{int(s['start'])}.json", s)
+    with open(settings.IDEAS_FILE, "a", encoding="utf-8") as f:
+        for idea in s.get("ideas", []):
+            if not idea["synced"]:
+                when = datetime.fromtimestamp(idea["ts"])
+                f.write(f"- [ ] {when:%Y-%m-%d %H:%M} {idea['text']}\n")
+                idea["synced"] = True
+
+
 def _write_to_notion(s):
     cycles = s["cycles"]
     if cycles and "page_id" not in s:
         _retry_puzzles(s)
         _report_capture_gaps(cycles)
+    if s.get("local_only"):
+        return _save_locally(s)
     if cycles:
         log_session(s)
     for idea in s.get("ideas", []):  # each marked as synced right after it is written
@@ -123,12 +139,14 @@ def _print_commit_result(s, auto):
 
 def _print_success(s, auto):
     cycles, ideas = s["cycles"], len(s.get("ideas", []))
+    local = s.get("local_only")
     if not cycles:
-        print(f"No finished cycle, so nothing was logged to Notion (ideas: {ideas}).")
+        print(f"No finished cycle, so no session was logged (ideas: {ideas}).")
         return
     t = session_totals(cycles)
     paused = f", paused {t['paused_min'] / 60:.2f} h" if t["paused_min"] else ""
-    print(f"Logged to Notion: {len(cycles)} cycles, study {t['study_min'] / 60:.2f} h, "
+    where = f"Saved locally in {settings.SESSIONS_DIR}" if local else "Logged to Notion"
+    print(f"{where}: {len(cycles)} cycles, study {t['study_min'] / 60:.2f} h, "
           f"break {t['break_min'] / 60:.2f} h{paused}, ideas: {ideas}, "
           f"commands: {t['cmds'].get('count', 'n/a')} (failed: {t['cmds'].get('failed', 'n/a')}), "
           f"break puzzles: {t['pz'].get('count', 'n/a')} (solved: {t['pz'].get('solved', 'n/a')})")
@@ -145,9 +163,10 @@ def close_session(s: Session):
     _commit_locally(s, g)
     held.commit_all(g)
     s["queued"] = True
+    s["local_only"] = not notion_opt("enabled")
     state.save(s)
     settings.STATE_FILE.unlink(missing_ok=True)
-    if settings.KWIN_MANAGED:
+    if settings.opt("kwin_managed"):
         kwin_unload()  # here, never later: a new session may load it right after
     return state.queue_path(s)
 
@@ -168,6 +187,20 @@ def _push_session(s):
         write_history(s)  # now with the push result
 
 
+def _is_rejected(e, s):
+    """True when retrying THIS session cannot help, so it must not block the queue.
+    Token, network, rate limit, server and configuration problems are retried."""
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code == 404 and "/blocks/" in (e.filename or ""):
+            # its page was deleted: `study retry-failed` creates a new one
+            for key in ("page_id", "body_sent", "create_tried"):
+                s.pop(key, None)
+            state.save(s)
+            return True
+        return e.code == 400
+    return isinstance(e, (RuntimeError, KeyError, TypeError))
+
+
 def _upload(path):
     """Upload one queue file (upload lock held). Returns (result, session), result being
     "done", "retry" or "rejected"."""
@@ -178,8 +211,7 @@ def _upload(path):
     except Exception as e:  # not only network errors: the watcher must never die on it
         log_exception("notion write")
         print(f"Notion write FAILED: {describe_error(e)}")
-        rejected = isinstance(e, RuntimeError) or getattr(e, "code", None) == 400
-        return ("rejected" if rejected else "retry"), s
+        return ("rejected" if _is_rejected(e, s) else "retry"), s
     path.unlink(missing_ok=True)
     return "done", s
 
@@ -200,7 +232,7 @@ def upload_closed(path, auto):
     if result == "done":
         _print_success(s, auto)
         return True
-    print("Session queued: the upload is retried at login and by any 'study' command.")
+    print("Session queued: the upload is retried at login and by 'study stop' / 'study check'.")
     if auto:
         notify("Notion write FAILED. It will be retried.")
     return False
@@ -211,11 +243,14 @@ def retry_queued():
     A rejected session moves to failed/; any other failure stops the run."""
     for path in sorted(settings.QUEUE_DIR.glob("*.json")):
         try:
+            # queued while Notion was on: waits until it is on again
+            if not notion_opt("enabled") and not json.loads(path.read_text()).get("local_only"):
+                continue
             result, _ = _upload(path)
         except (OSError, ValueError):
             continue  # unreadable file: leave it, try the next
         if result == "done":
-            print("Uploaded a queued session to Notion.")
+            print("Processed a queued session.")
         if result == "retry":
             return
         if result == "rejected":

@@ -4,7 +4,7 @@ import urllib.error
 import urllib.request
 from typing import Protocol
 
-from ..settings import TOKEN_FILE
+from ..settings import notion_opt, user_path
 
 API = "https://api.notion.com/v1"
 API_VERSION = "2022-06-28"
@@ -23,7 +23,7 @@ def describe_error(e):
 
 
 def request(method, path, payload=None, timeout=5):
-    token = TOKEN_FILE.read_text().strip()
+    token = user_path(notion_opt("token_file")).read_text().strip()
     req = urllib.request.Request(
         f"{API}/{path}",
         data=json.dumps(payload).encode() if payload is not None else None,

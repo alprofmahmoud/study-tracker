@@ -14,9 +14,9 @@ Companion to the original spec (what the tool does). This file explains **how th
 ├── study_git.py           git operations
 ├── study_gitproc.py       how git is started (shared with study_snap)
 ├── study_snap.py          (optional) snapshots
-├── courses.toml           all course data and settings
+├── courses.toml           all course data and settings (see courses.example.toml)
 ├── completions/           generated shell scripts (bash, zsh, fish)
-├── tests/                 pytest suite + test doubles of the three modules above
+├── tests/                 pytest suite (real modules; fakes/ is for child-process tests)
 └── study_app/             everything that used to be the 2548-line `study` file
     ├── main.py            builds the argparse parser FROM the registry, dispatches
     ├── registry.py        @command decorator, command discovery
@@ -29,9 +29,9 @@ Companion to the original spec (what the tool does). This file explains **how th
     ├── desktop.py         notify, sound, screen lock, KWin collector
     ├── capture/           what happened: commands (atuin), windows, media, puzzles
     ├── detection.py       which course: forced hit, file hits, decide + store
-    ├── progress.py        *-process.md progress (study where)
+    ├── progress.py        *-progress.md progress (study where)
     ├── watcher.py         the background process: study -> break -> study ...
-    ├── closing/           stop pipeline: open_cycle, git_steps, session (finish_session)
+    ├── closing/           stop pipeline: open_cycle, git_steps, session (close_session, upload_closed)
     ├── notion/            schema, client, blocks, report, logbook, recap, ideas, columns
     ├── courses_admin.py   add-course logic (validate, commit, push)
     ├── course_file.py     edits courses.toml (backup in the state folder)
@@ -77,9 +77,9 @@ It appears in `study --help`, in `study hello`, and in shell completion. Nothing
 
 **Add a doctor check**: a function decorated with `@check` in `commands/doctor.py`.
 
-**React to a session event** (a new optional feature): `hooks.on(hooks.SESSION_CLOSING, fn)`. Events: `study_part_ended`, `open_cycle_merged`, `session_closing`, `session_committed`, `close_push`, `cycle_blocks`. A failing listener only notifies; it never breaks a session.
+**React to a session event** (a new optional feature): `hooks.on(hooks.SESSION_CLOSING, fn)`. Events: `study_part_ended`, `open_cycle_merged`, `session_closing`, `session_committed`, `close_push`, `snapshot_blocks`. A failing listener only notifies; it never breaks a session.
 
-**Change a Notion column**: `notion/schema.py`. **Change the page body**: `notion/report.py` (one small function per section).
+**Rename a Notion column**: `[notion.columns]` in courses.toml. **Add a setting**: `DEFAULTS` in `study_config.py`, read it with `settings.opt()`. **Change the page body**: `notion/report.py` (one small function per section).
 
 ## 4. New features
 
@@ -90,7 +90,7 @@ It appears in `study --help`, in `study hello`, and in shell completion. Nothing
 - Commands and windows are captured **per active segment** (`cycles.active_segments`) and merged, so work done during a pause is not counted. Media is not polled while paused.
 - `study stop` while paused closes the pause at that moment; the unfinished part counts only its active time.
 - Race handled: if you pause while the watcher is capturing the end of the part, `end_work` sees the pauses changed and retries.
-- Notion: cycle section shows `Paused N min`; the Notes table says the pause was not counted; the session table has a "paused" figure.
+- Notion: the Stats section shows `Paused: N h`; the study time in the cycles table does not include the pause.
 - Not allowed during the break (the break ends when you unlock; pause the next cycle then).
 
 ### 4.2 `study start <course-id>`
@@ -101,7 +101,7 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
 
 ### 4.4 Auto-close, upload queue, page layout
 - `expiry.py` holds the one check (watcher, `study check` at login, every command). A pause or unfinished break of `auto_close_hours` ends the session at its start.
-- A failed Notion write moves the session to `queue/`; it is retried by the same check. A session Notion rejects moves to `failed/`.
+- A failed Notion write leaves the session in `queue/`; `study check` and `study stop` retry it. A session Notion rejects moves to `failed/`.
 - Install the login service: `cp systemd/study-check.service ~/.config/systemd/user/ && systemctl --user enable study-check`.
 - Page: callout, then toggles (Commit, Snapshots, Cycles, Commands, Failed commands, Stats). Hook `snapshot_blocks` replaced `cycle_blocks`.
 - Progress counts child checkboxes only.
@@ -122,10 +122,10 @@ The id is checked against `courses.toml` (typo gives suggestions). It is stored 
 | Package vs. single file | A package, but `study` is still one executable and the layout stays in one folder. |
 | Pause during break | Refused (unlocking already starts the next cycle). |
 | New `description` key in courses.toml | Optional. Completion reads it directly; if `study_courses`' validator flags it as unknown, allow it there when that file is reviewed. |
-| Constants vs. settings | Pause reminder interval is a constant in `settings.py` (same rule as the 50/30 min caps). |
+| Constants vs. settings | User-changeable values are in courses.toml; `settings.py` keeps internal paths only. |
 
 ## 6. Known limits (new or changed)
-- Tested with test doubles of the three helper modules and fake desktop tools, plus a real end-to-end run (start, pause, resume, stop). Still untested against real Notion, KWin, atuin, playerctl.
+- Tested with pytest against the real helper modules and fake desktop tools, plus a real end-to-end run (start, pause, resume, stop). Still untested against real Notion, KWin, atuin, playerctl.
 - After a resume, the first window of the new segment is assumed active from the segment start (the journal has no focus event before it), same limitation as at the start of every cycle.
 - A forgotten pause is reminded every 30 min and auto-closed after `auto_close_hours` (see 4.4).
 - The password filter matches known patterns only; it cannot catch every tool.

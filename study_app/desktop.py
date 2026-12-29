@@ -21,26 +21,48 @@ def notify(msg):
 
 
 def play_sound():
-    _run_quietly(["paplay", str(settings.SOUND_FILE)], timeout=15)
+    sound = settings.user_path(settings.opt("sound_file"))
+    if sound.is_file():
+        _run_quietly(["paplay", str(sound)], timeout=15)
+
+
+def _loginctl(*args):
+    """stdout of one loginctl call, or None on failure."""
+    try:
+        out = subprocess.run(["loginctl", *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def _session_ids():
+    """Login sessions to ask, best first: XDG_SESSION_ID, else (or when it is stale)
+    the user's graphical session as logind knows it."""
+    sid = os.environ.get("XDG_SESSION_ID")
+    if sid:
+        yield sid
+    display = _loginctl("show-user", str(os.getuid()), "-p", "Display", "--value")
+    if display and display != sid:
+        yield display
+
+
+def _locked_session():
+    """(session id, locked) of the first session that answers, else (None, None)."""
+    for sid in _session_ids():
+        out = _loginctl("show-session", sid, "-p", "LockedHint")
+        if out in ("LockedHint=yes", "LockedHint=no"):
+            return sid, out.endswith("yes")
+    return None, None
 
 
 def lock_screen():
-    _run_quietly(["loginctl", "lock-session"])
+    sid, _ = _locked_session()
+    _run_quietly(["loginctl", "lock-session", *([sid] if sid else [])])
 
 
 def locked_hint():
     """True = locked, False = unlocked, None = cannot tell."""
-    sid = os.environ.get("XDG_SESSION_ID")
-    if not sid:
-        return None
-    try:
-        out = subprocess.run(
-            ["loginctl", "show-session", sid, "-p", "LockedHint"],
-            capture_output=True, text=True, timeout=10,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return {"LockedHint=yes": True, "LockedHint=no": False}.get(out)
+    return _locked_session()[1]
 
 
 def _kwin_call(*args):

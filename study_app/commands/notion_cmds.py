@@ -4,11 +4,15 @@ import urllib.error
 from ..notion.client import describe_error
 from ..notion.columns import OPTIONAL_SCHEMA, REQUIRED_COLUMNS, add_missing_columns, db_columns
 from ..registry import command
+from ..settings import notion_opt
 
 
 @command("setup-notion", help="add the missing optional Notion columns", group="setup")
 def cmd_setup_notion(_args):
     """Idempotent and additive."""
+    if not notion_opt("enabled"):
+        print("Notion is off ([notion] enabled = false in courses.toml).")
+        return
     try:
         have = db_columns()
     except (urllib.error.URLError, OSError, KeyError, ValueError) as e:

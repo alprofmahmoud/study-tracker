@@ -1,25 +1,44 @@
-"""Notion database ids and column names in one place: rename a column in Notion ->
-change it here. The Logbook keeps only what is useful in a table view; everything
+"""Notion database ids and column names. Both come from courses.toml ([notion] and
+[notion.columns]). The Logbook keeps only what is useful in a table view; everything
 else (cycles, windows, puzzles, evidence, resources, files) is in the page body."""
+from ..settings import column, notion_opt
 
-LOGBOOK_DB_ID = "4327bba9bba681d792c5d6820756e1bb"
-PARKING_DB_ID = "4327bba9bba6814e8697c504643d3ba3"
+
+class NotionConfigError(ValueError):
+    """courses.toml is incomplete: the upload stays queued until it is fixed."""
+
+
+def _database(key):
+    value = notion_opt(key).strip()
+    if not value:
+        raise NotionConfigError(f"[notion] {key} is empty in courses.toml "
+                                "(or set [notion] enabled = false)")
+    return value
+
+
+def logbook_db():
+    return _database("logbook_db_id")
+
+
+def parking_db():
+    return _database("parking_db_id")
+
 
 # Logbook DB, REQUIRED: the row is not saved without them (the recap uses
 # Started and Stopped At).
-P_SESSION = "Session"
-P_STARTED = "Started"
-P_DURATION = "Duration (h)"
-P_STOPPED_AT = "Stopped At"
+P_SESSION = column("session")
+P_STARTED = column("started")
+P_DURATION = column("duration")
+P_STOPPED_AT = column("stopped_at")
 REQUIRED_COLUMNS = [P_SESSION, P_STARTED, P_STOPPED_AT]
 
 # Logbook DB, OPTIONAL: a rejected column is dropped and the row is still saved;
 # `study setup-notion` creates the missing ones.
-P_COURSE = "Course"              # select: the course id (e.g. L1-15-122)
-P_UNIT = "Unit"                  # text
-P_TOPIC = "Topic"                # text
-P_COMMIT_MSG = "Commit Message"  # text: the commit subject
-P_COMMIT = "Commit"              # URL: opens the commit on GitHub
+P_COURSE = column("course")              # select: the course id (e.g. L1-15-122)
+P_UNIT = column("unit")                  # text
+P_TOPIC = column("topic")                # text
+P_COMMIT_MSG = column("commit_message")  # text: the commit subject
+P_COMMIT = column("commit")              # URL: opens the commit on GitHub
 OPTIONAL_SCHEMA = {
     P_DURATION: {"number": {}},
     P_COURSE: {"select": {}}, P_UNIT: {"rich_text": {}}, P_TOPIC: {"rich_text": {}},
@@ -27,10 +46,10 @@ OPTIONAL_SCHEMA = {
 }
 
 # Parking DB
-PK_IDEA = "Idea"
-PK_STATUS = "Status"
-PK_CAPTURED = "Captured"
-PK_SESSION = "Session"
+PK_IDEA = column("idea")
+PK_STATUS = column("status")
+PK_CAPTURED = column("captured")
+PK_SESSION = column("idea_session")
 
 MAX_BODY_BLOCKS = 100   # Notion accepts up to 100 child blocks per request
 TEXT_LIMIT = 2000       # one rich_text item holds at most 2000 chars

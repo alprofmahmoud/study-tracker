@@ -10,11 +10,9 @@ import tomllib
 from pathlib import Path
 from string import Formatter
 
-# Obsidian note names (the naming convention of study-init.sh)
+# Default Obsidian note names (setting: note_regex)
 NOTE_RE = re.compile(r"^((?:L\d|P)-.+?)-((?:Lec|Vid)\d+)-(.+)-(Notes|Slides|Transcript)$")
 CYBER_RE = re.compile(r"^(\d+)\s+(.+)$")
-LEGACY_CYBER_COURSE = "Cybersecurity"
-
 KIND_NAMES = {"lecture": "Lec", "lec": "Lec", "video": "Vid", "vid": "Vid",
               "week": "Week", "lab": "Lab", "hw": "HW", "ps": "PS", "pset": "PS"}
 PAD_KINDS = {"Lec", "Vid"}  # Lec01 / Vid03 like the file naming convention
@@ -40,6 +38,56 @@ DEFAULTS = {
     # Folder (inside the course folder) that holds the *-progress.md files.
     # {course_id} is replaced by the course id. A course may override it.
     "progress_dir": "{course_id}-progress",
+    # ----- timer -----
+    "pomodoro_min": 25,         # study part of one cycle (`start --minutes` overrides)
+    "warn_before_sec": 30,      # desktop warning before the study part ends
+    "break_beep_sec": 300,      # beep this often during the break
+    "beep_until_sec": 1800,     # no more break beeps after this
+    "partial_cap_sec": 3000,    # an unfinished study part never counts for more
+    "pause_remind_sec": 1800,   # reminder while a session stays paused
+    "resume_window_sec": 86400, # `resume` restarts an auto-closed course only this long
+    "work_poll_sec": 5,         # watcher poll interval during the study part
+    "break_poll_sec": 2,        # watcher poll interval during the break
+    # ----- privacy -----
+    "send_commands": True,      # False: command lines are counted but never uploaded
+    "private_patterns": [],     # extra regexes: matching commands are never uploaded
+    "max_command_chars": 80,
+    # ----- limits -----
+    "max_history": 100,         # closed sessions kept for `study explain`
+    "min_media_sec": 10,        # shorter plays are ignored
+    "lichess_max_puzzles": 50,  # newest activity rows fetched
+    # ----- your desktop -----
+    "obsidian_vault": "ObsidianVault",
+    "terminal_classes": ["konsole", "kitty"],  # parts of the window class
+    "browser_classes": ["brave"],              # start of the window class
+    "browser_apps": ["Claude"],                # web apps counted under their own title
+    # note name -> course, unit, topic (the 3 first groups)
+    "note_regex": NOTE_RE.pattern,
+    "legacy_note_course": "Cybersecurity",     # notes like "12 Title"; "" = off
+    "kwin_managed": True,       # load the KWin collector on start, unload on stop
+    "sound_file": "~/.local/share/study-tracker/sounds/alarm_digital_fast.mp3",
+    "lichess_token_file": "~/.config/study-tracker/lichess_token",
+}
+
+# must be greater than zero
+POSITIVE_SETTINGS = {"pomodoro_min", "break_beep_sec", "work_poll_sec", "break_poll_sec",
+                     "auto_close_hours", "max_command_chars", "max_history",
+                     "lichess_max_puzzles"}
+
+NOTION_DEFAULTS = {
+    "enabled": True,            # False: sessions and ideas are only saved locally
+    "token_file": "~/.config/study-tracker/notion_token",
+    "logbook_db_id": "",
+    "parking_db_id": "",
+    "columns": {},              # rename columns, see NOTION_COLUMNS
+}
+
+# key in [notion.columns] -> default column name in Notion
+NOTION_COLUMNS = {
+    "session": "Session", "started": "Started", "stopped_at": "Stopped At",
+    "duration": "Duration (h)", "course": "Course", "unit": "Unit", "topic": "Topic",
+    "commit_message": "Commit Message", "commit": "Commit",
+    "idea": "Idea", "status": "Status", "captured": "Captured", "idea_session": "Session",
 }
 
 
@@ -77,13 +125,33 @@ def fmt_pos(sec):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def _type_ok(value, default):
+    if isinstance(default, bool):
+        return isinstance(value, bool)
+    if isinstance(default, (int, float)):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+    if isinstance(default, list):
+        return isinstance(value, list) and all(isinstance(x, str) and x for x in value)
+    return isinstance(value, type(default))
+
+
 class Config:
     def __init__(self, data=None, path=None):
         data = data or {}
         self.path = path
         self.errors = []
-        self.settings = {**DEFAULTS, **(data.get("settings") or {})}
-        self.git = dict(data.get("git") or {})
+        raw = self._table(data, "settings")
+        self.settings = dict(DEFAULTS)
+        for key, value in raw.items():
+            default = DEFAULTS.get(key)
+            if default is None:
+                self.errors.append(f"settings.{key}: unknown setting (typo?)")
+            elif not _type_ok(value, default) or (key in POSITIVE_SETTINGS and value <= 0):
+                self.errors.append(f"settings.{key}: invalid value, the default is used")
+            else:
+                self.settings[key] = value
+        self.git = self._table(data, "git")
+        self.notion = self._notion(self._table(data, "notion"))
         self.courses = {}   # id -> {"id", "name", "track", "excludes", "order"}
         self.rules = []
         self.unit_rx = self._rx(self.settings["unit_regex"], "settings.unit_regex")
@@ -92,13 +160,59 @@ class Config:
             self.unit_rx = None
         self.strip_rx = [rx for rx in (self._rx(p, "settings.title_strip")
                                        for p in self.settings["title_strip"]) if rx]
-        for key in data.get("settings") or {}:
-            if key not in DEFAULTS:
-                self.errors.append(f"settings.{key}: unknown setting (typo?)")
-        for i, c in enumerate(data.get("course") or []):
-            self._add_course(i, c)
+        self.note_rx = self._note_rx(self.settings["note_regex"])
+        self.private_rx, self.private_broken = [], "private_patterns" in raw and \
+            self.settings["private_patterns"] != raw["private_patterns"]
+        for pattern in self.settings["private_patterns"]:
+            rx = self._rx(pattern, "settings.private_patterns")
+            if rx:
+                self.private_rx.append(rx)
+            else:
+                self.private_broken = True  # fail closed: upload no command at all
+        courses = data.get("course") or []
+        if not isinstance(courses, list):
+            self.errors.append("'course' must be written [[course]] (double brackets)")
+            courses = []
+        for i, c in enumerate(courses):
+            if isinstance(c, dict):
+                self._add_course(i, c)
+            else:
+                self.errors.append(f"course #{i + 1}: not a [[course]] table")
 
     # ----- building -----
+
+    def _table(self, data, name):
+        value = data.get(name) or {}
+        if isinstance(value, dict):
+            return dict(value)
+        self.errors.append(f"[{name}] must be a table (single brackets)")
+        return {}
+
+    def _notion(self, raw):
+        out = {**NOTION_DEFAULTS, "columns": {}}
+        for key, value in raw.items():
+            if key not in NOTION_DEFAULTS:
+                self.errors.append(f"notion.{key}: unknown setting (typo?)")
+            elif not _type_ok(value, NOTION_DEFAULTS[key]):
+                self.errors.append(f"notion.{key}: invalid value, the default is used")
+            else:
+                out[key] = value
+        for key, value in list(out["columns"].items()):
+            if key not in NOTION_COLUMNS or not isinstance(value, str) or not value:
+                self.errors.append(f"notion.columns.{key}: unknown column or empty name")
+                out["columns"] = {k: v for k, v in out["columns"].items() if k != key}
+        return out
+
+    def _note_rx(self, pattern):
+        try:
+            rx = re.compile(pattern)
+        except re.error as e:
+            self.errors.append(f"settings.note_regex: bad regex: {e}")
+            return NOTE_RE
+        if rx.groups < 3:
+            self.errors.append("settings.note_regex needs 3 groups: course, unit, topic")
+            return NOTE_RE
+        return rx
 
     def _rx(self, pattern, where):
         try:
@@ -134,7 +248,7 @@ class Config:
         # 1) explicit rules (strongest)
         for j, r in enumerate(c.get("rule") or [], 1):
             where = f"course {cid}: rule #{j}"
-            if "pattern" not in r:
+            if not isinstance(r, dict) or "pattern" not in r:
                 self.errors.append(f"{where}: missing 'pattern'")
                 continue
             srcs = r.get("source") or ["title"]
@@ -202,7 +316,7 @@ class Config:
         """Course hit for a window / media / note title, or None."""
         if note:
             note = note.strip()
-            m = NOTE_RE.match(note)
+            m = self.note_rx.match(note)
             if m:
                 return self._hit(m.group(1), m.group(2), m.group(3), note, "note")
             text = note
@@ -224,8 +338,9 @@ class Config:
             if not topic and "|" in text:
                 topic = text.rsplit("|", 1)[1]
             return self._hit(r["course"], unit, topic, text, r["label"])
-        if note and CYBER_RE.match(note):
-            return self._hit(LEGACY_CYBER_COURSE, None, note, note, "note")
+        legacy = self.settings["legacy_note_course"]
+        if legacy and note and CYBER_RE.match(note):
+            return self._hit(legacy, None, note, note, "note")
         return None
 
     def detect_path(self, path):

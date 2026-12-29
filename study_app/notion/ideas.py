@@ -3,8 +3,8 @@ from datetime import datetime
 
 from . import client
 from .client import NotionApi
-from .schema import (PARKING_DB_ID, PK_CAPTURED, PK_IDEA, PK_SESSION, PK_STATUS,
-                     TEXT_LIMIT)
+from .schema import (PK_CAPTURED, PK_IDEA, PK_SESSION, PK_STATUS, TEXT_LIMIT,
+                     parking_db)
 
 
 def _title_parts(text):
@@ -24,4 +24,4 @@ def log_idea(idea, session_page_id, api: NotionApi = client):
     }
     if session_page_id:
         props[PK_SESSION] = {"relation": [{"id": session_page_id}]}
-    return api.create_page(PARKING_DB_ID, props)
+    return api.create_page(parking_db(), props)

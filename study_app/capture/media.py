@@ -11,11 +11,10 @@ import subprocess
 import time
 
 from .. import settings
-from ..settings import cfg
+from ..settings import cfg, opt
 from ..state import write_json_atomic
 
 MAX_POLL_GAP_SEC = 10.0   # a suspend must not count as playing time
-MIN_MEDIA_SEC = 10        # shorter plays are ignored
 PLAYERCTL_FORMAT = "{{status}}\t{{position}}\t{{playerName}}\t{{title}}"
 
 
@@ -100,7 +99,7 @@ def media_hits(items, cap=None):
     hits, unmatched = [], []
     for title, it in items.items():
         sec = it["sec"] if cap is None else min(it["sec"], cap)
-        if sec < MIN_MEDIA_SEC:
+        if sec < opt("min_media_sec"):
             continue
         hit = cfg().detect_title("media", title)
         if hit:

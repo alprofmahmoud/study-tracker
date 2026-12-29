@@ -15,7 +15,7 @@ Settings: optional [snap] table in courses.toml
     [snap]
     enabled = true   # master switch
     auto    = true   # one snapshot at the end of every study part
-    push    = true   # push refs/study/* together with the session push
+    push    = false  # true: push refs/study/* together with the session push
     filter  = true   # leave out private / huge / secret-looking files (see set_skip)
 
 The session dict `s` (session.json) is only used as a notebook: this module
@@ -30,7 +30,7 @@ from pathlib import Path
 
 from study_gitproc import GitProcessError, batch_ssh_env, run_git
 
-DEFAULTS = {"enabled": True, "auto": True, "push": True, "filter": True}
+DEFAULTS = {"enabled": True, "auto": True, "push": False, "filter": True}
 REF_ROOT = "refs/study"
 
 
@@ -243,7 +243,8 @@ def notion_blocks(s, cycle):
             more = len(r["left_out"]) - 3
             label += f" (left out: {names}{f' +{more}' if more > 0 else ''})"
         if r["seq"] > pushed:
-            label += " (not pushed yet: the link works after the next push)"
+            label += (" (not pushed yet: the link works after the next push)"
+                      if r.get("url") else " (local only)")
         blocks.append({"object": "block", "type": "paragraph",
                        "paragraph": {"rich_text": _rich(label, r.get("url"))}})
     return blocks

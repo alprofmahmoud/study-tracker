@@ -3,37 +3,35 @@ import re
 import subprocess
 from datetime import datetime
 
-from ..settings import cfg
+from ..settings import cfg, opt
 
 # "<ts> host ... STUDYTRACK|class|title"
 EVENT_RE = re.compile(r"^(\S+)\s.*?STUDYTRACK\|([^|]*)\|(.*)$")
-OBS_VAULT = "ObsidianVault"
-OBS_TITLE_RE = re.compile(r"^(?P<note>.+) - " + re.escape(OBS_VAULT) + r" - Obsidian[\d. ]*$")
 DIRECTION_MARKS = ("\u200e", "\u200f")  # invisible marks Qt may add to titles
 MAX_UNMATCHED = 12
 
 
 def note_from_title(title):
     """The note name of an Obsidian window title, or None."""
-    m = OBS_TITLE_RE.match(title)
-    return m.group(1).strip() if m else None
-
-
-# (tool, rule on the lower-cased class and the title); the first match wins.
-# A new tool is one new line here.
-TOOL_RULES = (
-    ("Obsidian", lambda c, t: "obsidian" in c),
-    ("Terminal", lambda c, t: "konsole" in c or "kitty" in c),
-    ("Browser", lambda c, t: c.startswith("brave-browser")),
-    ("Claude", lambda c, t: c.startswith("brave-") and t.strip() == "Claude"),
-    ("Browser", lambda c, t: c.startswith("brave")),
-)
+    vault = re.escape(opt("obsidian_vault"))
+    m = re.match(rf"^(?P<note>.+) - {vault} - Obsidian[\d. ]*$", title)
+    return m.group("note").strip() if m else None
 
 
 def tool_of(cls, title):
-    """Window class (and the title for the Claude PWA) -> tool bucket."""
-    c = cls.lower()
-    return next((tool for tool, rule in TOOL_RULES if rule(c, title)), "Other")
+    """Window class (and the title for web apps) -> tool bucket. The classes come
+    from courses.toml; the first match wins."""
+    c, name = cls.lower(), title.strip()
+    if "obsidian" in c:
+        return "Obsidian"
+    if any(x.lower() in c for x in opt("terminal_classes")):
+        return "Terminal"
+    for browser in (x.lower() for x in opt("browser_classes")):
+        if not c.startswith(browser):
+            continue
+        web_app = c.startswith(browser + "-") and not c.startswith(browser + "-browser")
+        return name if web_app and name in opt("browser_apps") else "Browser"
+    return "Other"
 
 
 def _journal(start_ts, end_ts):

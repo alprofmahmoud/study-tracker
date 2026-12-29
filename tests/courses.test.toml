@@ -4,6 +4,10 @@ media = false
 [git]
 enabled = false
 
+[notion]
+logbook_db_id = "test-logbook"
+parking_db_id = "test-parking"
+
 [[course]]
 id = "L1-15-122"
 name = "CMU 15-122"

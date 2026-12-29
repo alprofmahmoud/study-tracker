@@ -1,5 +1,6 @@
-"""Auto-close and upload retry: the one shared check, used by the watcher, the login
-service and the start of every `study` command."""
+"""Auto-close and upload retry: the one shared check. Auto-close runs in the watcher,
+the login service and at the start of every `study` command; uploads are retried
+only by `study check` (the login service) and `study stop`."""
 import json
 import os
 import time
@@ -61,12 +62,14 @@ def auto_closed():
         return None
 
 
-def maintenance():
-    """Never raises: a failure here must not block the command the user typed."""
+def maintenance(retry=False):
+    """Close an expired session; with retry=True also upload the queue (only `check`
+    and `stop` do that, so other commands stay offline and quiet). Never raises:
+    a failure here must not block the command the user typed."""
     try:
         if settings.STATE_FILE.exists():
             close_if_expired()
-        if any(settings.QUEUE_DIR.glob("*.json")):
+        if retry and any(settings.QUEUE_DIR.glob("*.json")):
             with state.upload_lock() as free:
                 if free:
                     retry_queued()

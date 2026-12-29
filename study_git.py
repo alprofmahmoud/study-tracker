@@ -49,6 +49,10 @@ SECRET_LINE_RE = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
     r"|ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_\-]{30,}"
     r"|xox[abprs]-[A-Za-z0-9\-]{10,}|lip_[A-Za-z0-9]{12,}"
+    r"|AIza[0-9A-Za-z_\-]{35}"                              # Google API key
+    r"|(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}"            # Stripe
+    r"|(?i:aws_secret_access_key)['\"]?\s*[=:]\s*['\"]?[A-Za-z0-9/+=]{40}"
+    r"|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"   # JWT
 )
 
 WEB_HOSTS = {"github.com"}
@@ -75,9 +79,14 @@ def run(args, cwd, timeout=30, input=None, env=None):
         raise GitError(str(e)) from e
 
 
+def mask_url(text):
+    """Hide the user / token part of URLs before showing or storing a text."""
+    return re.sub(r"://[^/\s'\"]+@", "://***@", text or "")
+
+
 def check(r, what):
     if r.returncode != 0:
-        msg = (r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}")
+        msg = mask_url(r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}")
         raise GitError(f"{what}: {msg[-400:]}")
     return r
 
@@ -126,9 +135,37 @@ def _unstage(work, path):
           f"could not unstage {path}")
 
 
-def _skip_by_name_or_size(work, g, names):
+def compile_rules(g):
+    """(never_commit, secret_allow) compiled. GitError on a bad value in [git]."""
+    out = []
+    for key in ("never_commit", "secret_allow"):
+        try:
+            out.append([re.compile(p, re.IGNORECASE) for p in g[key]])
+        except (re.error, TypeError) as e:
+            raise GitError(f"[git] {key} in courses.toml: bad regex ({e})") from e
+    try:
+        float(g["max_file_mb"])
+    except (TypeError, ValueError) as e:
+        raise GitError("[git] max_file_mb in courses.toml must be a number") from e
+    return out
+
+
+def unfinished_operation(work):
+    """What blocks an automatic commit (conflict, merge, rebase, ...), or None."""
+    if check(run(["ls-files", "-u"], work, timeout=30), "git ls-files").stdout.strip():
+        return "there are unresolved merge conflicts"
+    for name, what in (("MERGE_HEAD", "a merge"), ("rebase-merge", "a rebase"),
+                       ("rebase-apply", "a rebase / am"), ("CHERRY_PICK_HEAD", "a cherry-pick"),
+                       ("REVERT_HEAD", "a revert")):
+        path = check(run(["rev-parse", "--git-path", name], work, timeout=10),
+                     "git rev-parse").stdout.strip()
+        if (Path(work) / path).exists():
+            return f"{what} is in progress"
+    return None
+
+
+def _skip_by_name_or_size(work, g, names, never):
     skip = {}
-    never = [re.compile(p, re.IGNORECASE) for p in g["never_commit"]]
     limit = float(g["max_file_mb"]) * 1024 * 1024
     for p in names:
         if any(rx.search(p) for rx in never):
@@ -151,9 +188,13 @@ def _has_secret(path, limit):
             raw = f.read(limit + 1)
     except OSError:
         return False  # deleted file: nothing new to leak
-    if b"\0" in raw[:8000]:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding = "utf-16"  # text with a byte order mark: full of NUL bytes, not binary
+    elif b"\0" in raw[:8000]:
         return False  # binary file: not scanned
-    return bool(SECRET_LINE_RE.search(raw.decode("utf-8", errors="replace")))
+    else:
+        encoding = "utf-8"
+    return bool(SECRET_LINE_RE.search(raw.decode(encoding, errors="replace")))
 
 
 def filter_paths(work, g, names):
@@ -161,10 +202,10 @@ def filter_paths(work, g, names):
     names, files over max_file_mb, text files that contain a secret-looking string.
     names = paths relative to work. Returns {path: reason}. Also used (through a
     hook) to filter snapshots, so both follow the same rules."""
-    skip = _skip_by_name_or_size(work, g, names)
+    never, allow = compile_rules(g)
+    skip = _skip_by_name_or_size(work, g, names, never)
     if not g["secret_scan"]:
         return skip
-    allow = [re.compile(p, re.IGNORECASE) for p in g["secret_allow"]]
     limit = int(float(g["max_file_mb"]) * 1024 * 1024)
     for p in names:
         if p in skip or any(rx.search(p) for rx in allow):
@@ -181,6 +222,13 @@ def stage_all(work, g, path=None):
     not reported.
     Returns (staged, skipped): staged = [{"status","path","ins","del"}],
     skipped = [{"path","reason"}]."""
+    # Both checks run BEFORE "git add": it marks conflicts as resolved, and a bad
+    # rule found later would leave private files staged.
+    compile_rules(g)
+    blocked = unfinished_operation(work)
+    if blocked:
+        raise GitError(f"not committing: {blocked}. Finish or abort it; the changes go "
+                       "into the next session commit")
     if path:
         lit, spec = ["--literal-pathspecs"], ["--", path]
         check(run([*lit, "add", "--", path], work, timeout=120), "git add")

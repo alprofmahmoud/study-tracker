@@ -9,7 +9,7 @@ from ..cycles import is_paused, open_pause, remaining_sec
 from ..notion.recap import print_recap
 from ..progress import print_where
 from ..registry import CliError, command
-from ..settings import POMODORO_MIN, cfg
+from ..settings import cfg, opt
 from ..state import load, state_lock, watcher_alive
 from ..watcher import launch_session, run_watcher
 
@@ -77,7 +77,7 @@ def cmd_start(args):
             return
         if s:
             queued = _close_stale_session(s)
-        minutes = args.minutes if args.minutes else POMODORO_MIN
+        minutes = args.minutes if args.minutes else opt("pomodoro_min")
         launch_session(minutes, course)
     if queued:
         upload_closed(queued, auto=False)  # before the recap, which reads Notion

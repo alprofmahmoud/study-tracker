@@ -4,7 +4,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests" / "fakes"))   # test doubles of study_courses / study_git
+# The tests use the REAL study_courses / study_git. tests/fakes is only used by
+# the tests that start a child process and put it on the path themselves.
 sys.path.insert(0, str(ROOT))
 
 _TMP = tempfile.mkdtemp(prefix="study-test-")

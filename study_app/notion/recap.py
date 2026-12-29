@@ -1,9 +1,9 @@
 """The "where you stopped" recap printed at the start of a session."""
 import urllib.error
 
+from ..settings import notion_opt
 from .client import describe_error, list_children, plain, request
-from .schema import (LOGBOOK_DB_ID, P_COURSE, P_STARTED,
-                     P_STOPPED_AT)
+from .schema import (P_COURSE, P_STARTED, P_STOPPED_AT, logbook_db)
 
 
 def _page_bullets(page_id):
@@ -21,7 +21,7 @@ def _last_row(course=None):
     flt = {"property": P_STOPPED_AT, "rich_text": {"is_not_empty": True}}
     if course:
         flt = {"and": [flt, {"property": P_COURSE, "select": {"equals": course}}]}
-    res = request("POST", f"databases/{LOGBOOK_DB_ID}/query", {
+    res = request("POST", f"databases/{logbook_db()}/query", {
         "filter": flt, "sorts": [{"property": P_STARTED, "direction": "descending"}],
         "page_size": 1})
     rows = res.get("results", [])
@@ -31,6 +31,8 @@ def _last_row(course=None):
 def print_recap(course=None):
     """Show where the last session (of `course`, when given) stopped. Never breaks
     `start`: a failure is printed as one line."""
+    if not notion_opt("enabled"):
+        return
     try:
         try:
             page = _last_row(course)

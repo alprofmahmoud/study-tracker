@@ -16,6 +16,7 @@ from .capture import capture_cycle
 from .capture.media import MediaTracker, read_saved_media
 from .capture.puzzles import collect_puzzles
 from .closing.session import close_session, upload_closed
+from .errlog import log_exception
 from .expiry import break_limit_sec, close_if_expired, expired_since
 from .cycles import is_paused, new_cycle, open_pause, planned_end, remaining_sec
 from .desktop import kwin_load, lock_screen, locked_hint, notify, play_sound
@@ -44,7 +45,7 @@ def launch_session(minutes, course=None):
 def spawn_watcher(s):
     """Start the detached watcher of session `s` (caller holds the lock). Also used by
     `resume` when the old one died."""
-    if settings.KWIN_MANAGED:
+    if settings.opt("kwin_managed"):
         kwin_load()
     # Detached (new session, no stdio) so it outlives the terminal.
     p = subprocess.Popen(
@@ -61,7 +62,7 @@ def _remind_while_paused(c, anchor):
     """Notify every PAUSE_REMIND_SEC while paused; returns the new reminder anchor."""
     now = time.time()
     anchor = anchor or open_pause(c)["from"]
-    if now - anchor >= settings.PAUSE_REMIND_SEC:
+    if now - anchor >= settings.opt("pause_remind_sec"):
         notify("Study is still paused. Run: study resume")
         return now
     return anchor
@@ -85,13 +86,13 @@ def wait_work_end(start, tracker):
             left = remaining_sec(c)
             if left <= 0:
                 return True
-            if left > settings.WARN_BEFORE_SEC:
+            if left > settings.opt("warn_before_sec"):
                 warned = False  # a resume after the warning re-arms it
             elif not warned:
                 notify(f"About {max(left, 1)} sec left in this cycle.")
                 warned = True
             tracker.tick(start, c["start"])  # what is playing right now
-        time.sleep(settings.WORK_POLL_SEC)
+        time.sleep(settings.opt("work_poll_sec"))
 
 
 def end_work(start, tracker):
@@ -156,7 +157,7 @@ def complete_cycle(start, break_end, keep_going):
 def run_break(start, restarted=False):
     """Break flow, right after the lock. A restarted watcher does not wait for a lock:
     an unlocked screen simply means the break is over. Env overrides exist for testing short breaks."""
-    beep_every = float(os.environ.get("STUDY_BREAK_BEEP_SEC", settings.BREAK_BEEP_SEC))
+    beep_every = float(os.environ.get("STUDY_BREAK_BEEP_SEC", settings.opt("break_beep_sec")))
     max_break = break_limit_sec()
     c = current_cycle(start)
     if not c or "break_start" not in c:
@@ -176,18 +177,29 @@ def run_break(start, restarted=False):
         if elapsed < max_break and locked_hint() is False:
             return complete_cycle(start, now, keep_going=True)  # unlocked: next cycle
         if elapsed >= next_beep:
-            if next_beep <= settings.BEEP_UNTIL_SEC and elapsed - next_beep < 10:  # skip stale beeps (e.g. after suspend)
+            if next_beep <= settings.opt("beep_until_sec") and elapsed - next_beep < 10:  # skip stale beeps (e.g. after suspend)
                 play_sound()
             next_beep += beep_every
         if elapsed >= max_break:
             close_if_expired()   # ends the session at the start of the break
             return "closed"
-        time.sleep(settings.BREAK_POLL_SEC)
+        time.sleep(settings.opt("break_poll_sec"))
 
 
 # ---------- the whole session ----------
 
 def run_watcher(start):
+    """The watcher has no terminal, so a crash is logged and announced."""
+    try:
+        _watch(start)
+    except Exception as e:
+        log_exception("watcher")
+        notify(f"The study timer stopped on an error: {str(e)[:100]}. "
+               "See errors.log, then run: study stop")
+        raise
+
+
+def _watch(start):
     tracker = MediaTracker()
     s, c = load(), current_cycle(start)
     if s and c:

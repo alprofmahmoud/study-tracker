@@ -3,7 +3,7 @@ import subprocess
 from datetime import datetime
 
 from ..privacy import display_command, is_own_command
-from ..settings import cfg
+from ..settings import cfg, opt
 
 ATUIN_FORMAT = "{time}\t{exit}\t{duration}\t{directory}\t{command}"
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -72,8 +72,15 @@ def _count_course(by_course, cwd):
         by_course[key] = by_course.get(key, 0) + 1
 
 
+def _may_upload(cmd):
+    """send_commands and private_patterns of courses.toml."""
+    if not opt("send_commands") or getattr(cfg(), "private_broken", False):
+        return False
+    return not any(rx.search(cmd) for rx in getattr(cfg(), "private_rx", []))
+
+
 def _display_line(when, code, cmd):
-    text = display_command(cmd)
+    text = display_command(cmd, int(opt("max_command_chars"))) if _may_upload(cmd) else None
     if not text:
         return None
     mark = "FAILED " if code != 0 else ""

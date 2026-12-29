@@ -9,7 +9,7 @@ A command-line Pomodoro tracker for self-study on Linux. It times your study cyc
 - **Git integration:** one commit per session, with a filter for private files and secrets.
 - **Notion logbook:** a row per session with a detailed page, plus a parking lot for off-topic ideas.
 - **Progress tracking** from Markdown checkboxes in `*-progress.md` files.
-- **Snapshots** of the work folder, kept as hidden Git refs.
+- **Snapshots** of the work folder, kept as hidden Git refs (local by default).
 - **Resilience:** failed uploads are queued and retried; `courses.toml` is backed up before edits.
 
 ## Requirements
@@ -23,6 +23,7 @@ A command-line Pomodoro tracker for self-study on Linux. It times your study cyc
 | `journalctl`, `loginctl`, `qdbus6` | window log, screen lock, KWin |
 | `notify-send`, `paplay` | notifications and sounds |
 | `playerctl` (optional) | tracking playing media |
+| Notion (optional) | session logbook; see `[notion] enabled` |
 
 Tested on Debian 13 (Trixie) with KDE Plasma 6.3.
 
@@ -43,6 +44,8 @@ Make sure `~/.local/bin` is in your `PATH`, otherwise the `study` command will n
 All courses live in one Git repository (default: `~/Documents/CyberWork`).
 
 ```bash
+git config --global user.name "Your Name"        # skip if already set
+git config --global user.email "you@example.com"
 mkdir -p ~/Documents/CyberWork && cd ~/Documents/CyberWork
 git init
 git remote add origin git@github.com:<user>/<work-repo>.git
@@ -52,22 +55,46 @@ Keep this repository private: with `push = true`, your work is uploaded automati
 
 ### 2. Configuration
 
-`courses.toml` is read from the first of these that exists: the `STUDY_CONFIG` variable, `~/.config/study-tracker/courses.toml`, or the project folder. It is ignored by Git, so create it on each machine:
+Every setting lives in `courses.toml`; you never edit the code. It is read from the first of these that exists: the `STUDY_CONFIG` variable, `~/.config/study-tracker/courses.toml`, or the project folder. It is ignored by Git, so create it on each machine from the example:
 
-```toml
-[settings]
-auto_close_hours = 4
-
-[git]
-enabled = true
-work_dir = "~/Documents/CyberWork"
-remote = "origin"
-push = true
+```bash
+cp ~/study-tracker/courses.example.toml ~/.config/study-tracker/courses.toml
+nano ~/.config/study-tracker/courses.toml
 ```
 
-### 3. Notion
+`courses.example.toml` documents every key with its default.
 
-Notion is currently required for session logs. Without a token, uploads fail and sessions stay queued.
+| Table | Controls |
+|---|---|
+| `[notion]` | on/off, token file, database IDs |
+| `[notion.columns]` | column names, if you renamed them in Notion |
+| `[settings]` | timer, privacy, course detection, window classes, Obsidian vault, sound and token paths |
+| `[git]` | work folder, remote, push, commit message, files never committed |
+| `[snap]` | snapshots |
+
+An invalid value is reported by `study doctor` and the default is used.
+
+**Sound.** The alarm file is not part of the repository. Copy your own file to the default path, or point `sound_file` to it (a relative path is inside the project folder):
+
+```bash
+mkdir -p ~/.local/share/study-tracker/sounds
+cp alarm_digital_fast.mp3 ~/.local/share/study-tracker/sounds/
+```
+
+Without the file there is no sound; notifications still work.
+
+### 3. Notion (optional)
+
+To run without Notion, set:
+
+```toml
+[notion]
+enabled = false
+```
+
+Sessions are then saved in `~/.local/state/study-tracker/sessions/` and parked ideas in `ideas.md` next to it. Commit and push work as usual.
+
+To use Notion:
 
 1. Create a Notion integration and save its token:
 
@@ -83,7 +110,14 @@ Notion is currently required for session logs. Without a token, uploads fail and
    | Logbook | `Session` (title), `Started` (date), `Stopped At` (text) |
    | Parking | `Idea` (title), `Status` (select), `Captured` (date), `Session` (relation to Logbook) |
 
-3. Put your database IDs in `study_app/notion/schema.py` (`LOGBOOK_DB_ID`, `PARKING_DB_ID`).
+3. Put your database IDs in `courses.toml`. The ID is the 32-character part of the database URL, before `?v=`:
+
+   ```toml
+   [notion]
+   logbook_db_id = "..."
+   parking_db_id = "..."
+   ```
+
 4. Add the optional columns:
 
    ```bash
@@ -92,7 +126,7 @@ Notion is currently required for session logs. Without a token, uploads fail and
 
 ### Lichess (optional)
 
-Used to track puzzles solved during breaks. Save your token in:
+Used to track puzzles solved during breaks. Save your token in the file below (or set `lichess_token_file`). Without it, puzzles are skipped.
 
 ```
 ~/.config/study-tracker/lichess_token
@@ -115,8 +149,11 @@ study doctor
 
 ## Quick start
 
+Git does not record an empty folder, so the new course needs at least one file. Start it with a progress file:
+
 ```bash
-mkdir ~/Documents/CyberWork/L1-C1-15-122
+mkdir -p ~/Documents/CyberWork/L1-C1-15-122/L1-C1-15-122-progress
+echo "- [ ] Lecture 1" > ~/Documents/CyberWork/L1-C1-15-122/L1-C1-15-122-progress/Lec01-progress.md
 study add-course L1-C1-15-122 --description "Imperative programming in C"
 study start L1-C1-15-122
 study status
@@ -147,6 +184,23 @@ Cycle 1 - time left: 22m 17s
 Finished cycles: 0
 Parked ideas: 0
 ```
+
+## How a session runs
+
+- A cycle is a study part (`pomodoro_min`, 25 min) followed by a break. At the end of the study part the screen is locked; unlocking it starts the next cycle.
+- The lock state is read with `loginctl` for `XDG_SESSION_ID`. If that variable is missing or stale, your graphical session (`loginctl show-user`) is used. If the lock cannot be confirmed within 15 seconds, the session ends after the finished cycle.
+- A pause or a break longer than `auto_close_hours` closes the session.
+- A session is not committed while the work folder has a merge conflict or an unfinished merge, rebase, cherry-pick or revert. Finish or abort it; the changes go into the next session's commit.
+- If the background timer crashes you get a notification and the traceback is in `errors.log`; run `study stop`.
+
+## Uploads and retries
+
+A failed Notion upload stays in `queue/`. It is retried by `study check` (the login service) and `study stop` only, so other commands stay offline.
+
+| Error | What happens |
+|---|---|
+| no network, bad token, rate limit, server error, wrong database ID | stays queued |
+| Notion rejects this session, or its page was deleted | moved to `failed/`; fix the cause, then `study retry-failed` |
 
 ## Commands
 
@@ -180,7 +234,10 @@ study match --path ~/Documents/CyberWork/<course-id>/code/x.c
 ## Privacy and data
 
 - Commands and titles that look sensitive are filtered before upload. Pattern filtering cannot catch every secret, so configure `atuin`'s own history filters too.
-- Files with private names, oversized files and files containing secret-like strings are not committed.
+- To add your own patterns use `private_patterns`; to upload no command text at all set `send_commands = false`.
+- The KWin script writes every focused window title, unfiltered, to your user journal (`journalctl --user`). The tracker reads them from there.
+- Files with private names, oversized files and files containing secret-like strings are not committed. The scan knows common formats only (private keys; GitHub, Notion, AWS, Google, Stripe, Slack and Lichess keys; JWT), in UTF-8 and UTF-16 (with BOM) text. It does not catch plain `password = ...` lines. Exempt a path with `secret_allow`.
+- **Snapshots** contain unfinished work. One is taken at the end of every study part and stays on your machine. With `[snap] push = true` they are uploaded as `refs/study/*`; the tool never deletes them, locally or on the remote. `study snap --push` uploads on demand, including earlier snapshots of the session.
 - Parked ideas are sent to Notion as written.
 - Local state is in `~/.local/state/study-tracker` (mode 700):
 
@@ -188,6 +245,7 @@ study match --path ~/Documents/CyberWork/<course-id>/code/x.c
 |---|---|
 | `backups/` | copies of `courses.toml` |
 | `queue/` | sessions waiting for upload |
+| `sessions/`, `ideas.md` | sessions and parked ideas when Notion is off |
 | `failed/` | sessions Notion rejected |
 | `errors.log` | tracebacks of handled errors |
 

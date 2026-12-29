@@ -2,24 +2,29 @@
 import json
 import urllib.request
 
-from ..settings import LICHESS_TOKEN_FILE
+from ..settings import opt, user_path
 
-MAX_PUZZLES = 50  # newest activity rows to fetch
+
+def token_file():
+    return user_path(opt("lichess_token_file"))
 
 
 def _fetch_activity():
-    token = LICHESS_TOKEN_FILE.read_text().strip()
+    token = token_file().read_text().strip()
     req = urllib.request.Request(
-        f"https://lichess.org/api/puzzle/activity?max={MAX_PUZZLES}",
+        f"https://lichess.org/api/puzzle/activity?max={opt('lichess_max_puzzles')}",
         headers={"Authorization": f"Bearer {token}", "Accept": "application/x-ndjson"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return r.read().decode("utf-8", errors="replace").splitlines()
 
 
 def collect_puzzles(start_ts, end_ts):
-    """Puzzles solved between the two timestamps, or None on failure. The time filter
-    is done here, so it works even if the API ignores date params. Only the newest
-    MAX_PUZZLES rows are fetched, so a late retry can miss puzzles of an old break."""
+    """Puzzles solved between the two timestamps, None on failure, {} without a token
+    (Lichess is optional). The time filter is done here, so it works even if the API
+    ignores date params. Only the newest lichess_max_puzzles rows are fetched, so a
+    late retry can miss puzzles of an old break."""
+    if not token_file().exists():
+        return {}
     try:
         lines = _fetch_activity()
     except OSError:  # URLError and HTTPError are subclasses of OSError
